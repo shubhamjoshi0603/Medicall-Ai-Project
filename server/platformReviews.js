@@ -42,17 +42,15 @@ module.exports = function registerReviews(app, guards) {
       res.set("Cache-Control", "no-store").json({review, profile});
     });
     app.put(path, guard, async (req, res) => {
-      const { rating, comment, shared } = req.body || {};
-      if (!Number.isInteger(rating) || rating < 1 || rating > 5 || typeof shared !== "boolean" ||
+      const { rating, comment } = req.body || {};
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5 ||
           typeof comment !== "string" || !comment.trim() || comment.trim().length > 600) {
         return res.status(400).json({ message: "Choose a rating and enter up to 600 characters." });
       }
-      let authorName = "", specialty = "", clinicName = "";
-      if (shared && req.body.shareIdentity === true) {
-        ({ authorName, specialty, clinicName } = await reviewerProfile(role, req[role + "Id"]));
-        if (!authorName) return res.status(409).json({message:"Update your registered profile name before sharing."});
-      }
-      await Review.updateOne(owner(req), { $set: { rating, comment: comment.trim(), shared, authorName, specialty, clinicName } }, { upsert: true, runValidators: true });
+      if (req.body.shared === false) return res.status(409).json({message:"Refresh the page to use public reviews."});
+      const profile = await reviewerProfile(role, req[role + "Id"]);
+      if (!profile.authorName) return res.status(409).json({message:"Update your registered profile name before posting."});
+      await Review.updateOne(owner(req), { $set: { rating, comment: comment.trim(), shared: true, ...profile } }, { upsert: true, runValidators: true });
       res.sendStatus(204);
     });
     app.delete(path, guard, async (req, res) => {
