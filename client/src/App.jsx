@@ -16,7 +16,6 @@ import ClinicInsights from "./ClinicInsights.jsx";
 import AssistantControls from "./AssistantControls.jsx";
 import WorkspaceRegister from "./WorkspaceRegister.jsx";
 import ReportReader from "./ReportReader.jsx";
-import { SlotOptions } from "./SchedulingTools.jsx";
 import AppointmentCalendar from "./AppointmentCalendar.jsx";
 
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -252,7 +251,6 @@ export default function App() {
 
   const today = new Date().toLocaleDateString("en-CA");
   const clinicDays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const selectedClinicHours = clinic?.businessHours?.find((item) => item.dayOfWeek === (booking.date ? new Date(`${booking.date}T12:00:00`).getDay() : -1));
   const symptomGuidance = [
     { terms: ["skin", "rash", "itch", "acne", "hair"], specialty: "Dermatology" },
     { terms: ["heart", "chest", "blood pressure", "bp", "palpitation"], specialty: "Cardiology" },
@@ -300,7 +298,7 @@ export default function App() {
   const onlineRevenue = paidAppointments.filter(isOnlinePayment).reduce((sum, item) => sum + amountForAppointment(item), 0);
   const offlineRevenue = paidAppointments.filter((item) => !isOnlinePayment(item)).reduce((sum, item) => sum + amountForAppointment(item), 0);
   const paidRevenue = onlineRevenue + offlineRevenue;
-  const pendingPayments = appointments.filter((item) => item.status !== "Cancelled" && item.paymentStatus !== "Paid").length;
+  const pendingPayments = appointments.filter((item) => ["Confirmed", "Completed"].includes(item.status) && item.paymentStatus !== "Paid").length;
   const completedAppointments = appointments.filter((item) => item.status === "Completed").length;
   const todayAppointmentsCount = appointments.filter((item) => item.status === "Confirmed" && item.date === todayDateKey).length;
   const tomorrowAppointmentsCount = appointments.filter((item) => item.status === "Confirmed" && item.date === tomorrowDateKey).length;
@@ -345,6 +343,7 @@ export default function App() {
     if (appointmentFilter === "later") return item.status === "Confirmed" && item.date > tomorrowDateKey;
     if (appointmentFilter === "completed") return item.status === "Completed";
     if (appointmentFilter === "cancelled") return item.status === "Cancelled";
+    if (appointmentFilter === "pending") return item.status === "Pending";
     if (appointmentFilter === "all") return true;
     return item.status === "Confirmed" && item.date >= todayDateKey;
   });
@@ -597,23 +596,14 @@ export default function App() {
       if (!selectedClinicId || !clinic?.id || selectedClinicId !== clinic.id) {
         throw new Error("Please select a registered clinic before booking your appointment.");
       }
-      if (details.date && details.time) {
-        const selectedDay = new Date(`${details.date}T12:00:00`).getDay();
-        const hours = clinic.businessHours?.find((item) => item.dayOfWeek === selectedDay);
-        if (!hours || hours.isOpen === false) throw new Error("The clinic is closed on this day. Please choose one of its working days.");
-        if (details.time < hours.openTime || details.time >= hours.closeTime) throw new Error(`The clinic is open from ${hours.openTime} to ${hours.closeTime}. Please choose a time within these hours.`);
-      }
       const { data } = await axios.post(`${API}/public/appointments`, {
         clinicId: clinic.id,
         ...details,
       });
 
-      const message =
-        `Appointment confirmed for ${data.appointment.patientName} ` +
-        `with ${data.appointment.doctorName} on ` +
-        `${data.appointment.date} at ${data.appointment.time}.`;
-
-      setNotice(data.emailSent ? `${message} A confirmation email was sent to ${details.patientEmail}.` : `${message} However, the confirmation email was not sent. Please contact the clinic.`);
+      const message = data.message;
+      setNotice(message);
+      if (patientToken) await loadPatientAppointments();
       setBooking(emptyBooking);
 
       setChatMessages((previous) => [
@@ -1136,7 +1126,7 @@ export default function App() {
     const popup = window.open("", "_blank", "width=760,height=850");
     if (!popup) { setError("Allow pop-ups to print or save your invoice."); return; }
     const bookingId = appointment.bookingReference || appointment._id;
-    const amount = Number(appointment.paymentAmount || appointment.doctorId?.fee || 0);
+    const amount = Number(appointment.paymentAmount || (appointment.quotedFee ?? appointment.doctorId?.fee ?? 0));
     const rows = [
       ["Receipt / Booking ID", bookingId],
       ["Patient", patient?.fullName || appointment.patientName],
@@ -1491,12 +1481,9 @@ export default function App() {
                   </label>
                   <label className="block">
                     <span className="mb-2 block text-sm font-bold text-slate-700">Preferred time *</span>
-                    <select className={`${field} min-h-12 rounded-xl bg-slate-50/70 px-4`} required value={booking.time} onChange={(e) => setBooking({ ...booking, time: e.target.value })}>
-                      <SlotOptions apiUrl={API} clinicId={selectedClinicId} doctorId={booking.doctorId} date={booking.date} />
-                    </select>
+                    <input type="time" className={field} required value={booking.time} onChange={(e) => setBooking({ ...booking, time: e.target.value })} />
                   </label>
-                  {booking.date && (!selectedClinicHours || selectedClinicHours.isOpen === false) && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800 sm:col-span-2">The clinic is closed on {clinicDays[new Date(`${booking.date}T12:00:00`).getDay()]}. Please select one of its working days.</p>}
-                  {booking.date && selectedClinicHours?.isOpen && <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs font-semibold text-blue-800 sm:col-span-2">Clinic hours on {clinicDays[selectedClinicHours.dayOfWeek]}: {selectedClinicHours.openTime}–{selectedClinicHours.closeTime}. Choose a time within these hours.</p>}
+                  <p className="text-sm sm:col-span-2">Choose a preferred time in IST. The clinic will confirm after checking the doctor’s schedule.</p>
                   <label className="block sm:col-span-2">
                     <span className="mb-2 block text-sm font-bold text-slate-700">Reason for visit <span className="font-normal text-slate-400">(optional)</span></span>
                     <textarea className={`${field} rounded-xl bg-slate-50/70 px-4`} rows={4} placeholder="Tell us briefly what you need help with" value={booking.reason} onChange={(e) => setBooking({ ...booking, reason: e.target.value })} />
@@ -1504,7 +1491,7 @@ export default function App() {
                 </div>
 
                 <button className={`${button} mt-6 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl text-base shadow-lg shadow-teal-700/20`} disabled={busy || !selectedClinicId || !clinic || !doctors.length}>
-                  {busy ? "Submitting your request…" : "Confirm appointment request →"}
+                  {busy ? "Submitting your request…" : "Request appointment →"}
                 </button>
                 <p className="mt-4 flex items-start justify-center gap-2 text-center text-xs leading-5 text-slate-500"><span className="text-teal-700">✓</span> Your details are sent securely to the clinic for processing.</p>
               </form>
@@ -1558,9 +1545,9 @@ export default function App() {
             {patientView === "appointments" && <AppointmentCalendar appointments={patientAppointments} getTitle={(item) => item.doctorId?.name || "Doctor"} />}
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-bold text-slate-900">My appointments</h2><button onClick={loadPatientAppointments} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold">Refresh</button></div>
               <div className="space-y-3">{(showAllPatientAppointments ? patientAppointments : patientAppointments.slice(0, 3)).map((appt) => <article key={appt._id} className="patient-appointment-card rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-slate-900">{appt.doctorId?.name || "Doctor"}</p><p className="mt-1 text-sm text-slate-600">{appt.date} at {appt.time} · {appt.status}</p><p className="mt-1 inline-flex items-center gap-2 rounded-lg bg-teal-50 px-2.5 py-1.5 text-xs font-extrabold text-teal-800"><span className="text-[10px] uppercase tracking-wider text-teal-600">Booking ID</span> {appt.bookingReference || appt._id}</p><p className="mt-1 text-xs text-slate-500">Payment: {appt.paymentStatus || "Pending"}</p>
+                <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-slate-900">{appt.doctorId?.name || "Doctor"}</p><p className="mt-1 text-sm text-slate-600">{appt.date} at {appt.time} · {appt.status}</p><p className="mt-1 inline-flex items-center gap-2 rounded-lg bg-teal-50 px-2.5 py-1.5 text-xs font-extrabold text-teal-800"><span className="text-[10px] uppercase tracking-wider text-teal-600">Booking ID</span> {appt.bookingReference || appt._id}</p><p className="mt-1 text-xs text-slate-500">{appt.status === "Pending" ? "Awaiting clinic approval" : "Payment: " + (appt.paymentStatus || "Pending")}</p>
                 {selectedClinicId && appt.clinicId?._id === selectedClinicId && appt.clinicId?.location?.address && <div className="mt-2 text-xs text-slate-600"><span className="font-semibold">Clinic:</span> {appt.clinicId.location.address} <a className="ml-1 font-bold text-teal-700 underline" href={appt.clinicId.location.mapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(appt.clinicId.location.address)}`} target="_blank" rel="noreferrer">Get directions</a></div>}{appt.doctorUnavailableNotice && <p className="mt-2 text-sm font-semibold text-amber-700">Doctor unavailable. Suggested dates: {(appt.alternativeDates || []).join(", ")}. Your appointment has not been changed.</p>}</div>
-                <div className="flex flex-wrap gap-2">{appt.status === "Confirmed" && <>{appt.videoRoomId && <a href={"https://meet.jit.si/" + encodeURIComponent(appt.videoRoomId)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-indigo-700 px-3 py-2 text-xs font-bold text-white">Join video visit</a>}<button onClick={() => cancelPatientAppointment(appt._id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Cancel</button>{appt.paymentStatus !== "Paid" && <button onClick={() => payAppointment(appt)} className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white">Pay online</button>}</>}{appt.status === "Cancelled" && <button onClick={() => removeCancelledPatientAppointment(appt._id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Remove</button>}</div></div>
+                <div className="flex flex-wrap gap-2">{appt.status === "Pending" && <button onClick={() => cancelPatientAppointment(appt._id)}>Withdraw request</button>}{appt.status === "Confirmed" && <>{appt.videoRoomId && <a href={"https://meet.jit.si/" + encodeURIComponent(appt.videoRoomId)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-indigo-700 px-3 py-2 text-xs font-bold text-white">Join video visit</a>}<button onClick={() => cancelPatientAppointment(appt._id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Cancel</button>{appt.paymentStatus !== "Paid" && <button onClick={() => payAppointment(appt)} className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white">Pay online</button>}</>}{appt.status === "Cancelled" && <button onClick={() => removeCancelledPatientAppointment(appt._id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Remove</button>}</div></div>
                 {appt.status === "Confirmed" && <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><input type="date" min={new Date().toISOString().slice(0,10)} className="rounded-lg border border-slate-200 p-2 text-sm" value={rescheduleDrafts[appt._id]?.date || ""} onChange={(e) => setRescheduleDrafts((old) => ({ ...old, [appt._id]: { ...old[appt._id], date: e.target.value } }))}/><input type="time" min="09:00" max="16:59" className="rounded-lg border border-slate-200 p-2 text-sm" value={rescheduleDrafts[appt._id]?.time || ""} onChange={(e) => setRescheduleDrafts((old) => ({ ...old, [appt._id]: { ...old[appt._id], time: e.target.value } }))}/><button onClick={() => requestReschedule(appt._id)} className="rounded-lg border border-teal-200 px-3 py-2 text-xs font-bold text-teal-800">Request reschedule</button></div>}
                 {appt.rescheduleRequest?.status === "Pending" && <p className="mt-2 text-xs font-semibold text-amber-700">Reschedule request pending clinic approval: {appt.rescheduleRequest.date} at {appt.rescheduleRequest.time}</p>}
                 {appt.status === "Completed" && !patientReviews.some((review)=>String(review.appointmentId)===String(appt._id)) && <form onSubmit={(e)=>{e.preventDefault();submitPatientReview(appt._id);}} className="mt-3 grid gap-2 rounded-xl border border-amber-100 bg-amber-50/50 p-3 sm:grid-cols-[150px_1fr_auto]"><label className="text-xs font-bold text-slate-700">Rate your visit<select value={reviewDrafts[appt._id]?.rating || 5} onChange={(e)=>setReviewDrafts((old)=>({...old,[appt._id]:{...old[appt._id],rating:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-sm">{[5,4,3,2,1].map((n)=><option key={n} value={n}>{n} / 5 stars</option>)}</select></label><label className="text-xs font-bold text-slate-700">Feedback (optional)<input maxLength={1000} value={reviewDrafts[appt._id]?.comment || ""} onChange={(e)=>setReviewDrafts((old)=>({...old,[appt._id]:{...old[appt._id],comment:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-sm" placeholder="Share your experience"/></label><button className="self-end rounded-lg bg-amber-600 px-3 py-2.5 text-xs font-bold text-white">Submit review</button></form>}
@@ -1816,6 +1803,7 @@ export default function App() {
             </div>
             <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:px-6">
               {[
+                ["pending", `Requests (${appointments.filter(a => a.status === "Pending").length})`],
                 ["upcoming", "Upcoming"],
                 ["today", "Today"],
                 ["tomorrow", "Tomorrow"],
@@ -1837,23 +1825,32 @@ export default function App() {
                     <tr key={appointment._id} className="transition hover:bg-slate-50/70">
                       <td className="px-6 py-4">
                         <div className="font-semibold text-slate-800">{appointment.patientName}{appointment.bookingSource === "Offline" && <small className="ml-2">Offline</small>}</div>
-                        <div className="mt-1 text-xs text-slate-500">{appointment.phone}</div>{appointment.status === "Confirmed" && appointment.patientEmail && <button type="button" onClick={async () => {
-                          try { await api.post(`/clinic/appointments/${appointment._id}/resend-confirmation`); setNotice("Confirmation email sent."); }
+                        <div className="mt-1 text-xs text-slate-500">{appointment.phone}</div>{["Pending", "Confirmed"].includes(appointment.status) && appointment.patientEmail && <button type="button" onClick={async () => {
+                          try { await api.post(`/clinic/appointments/${appointment._id}/resend-confirmation`); setNotice("Email sent."); }
                           catch (err) { setError(err.response?.data?.message || "Could not send confirmation."); }
-                        }}>Resend confirmation email</button>}<div className="mt-1 text-[10px] font-semibold text-slate-400">{appointment.bookingReference || appointment._id}</div>
+                        }}>{appointment.status === "Pending" ? "Resend request receipt" : "Resend confirmation email"}</button>}<div className="mt-1 text-[10px] font-semibold text-slate-400">{appointment.bookingReference || appointment._id}</div>
                       </td>
                       <td className="px-6 py-4"><div className="font-medium text-slate-700">{appointment.doctorId?.name || "Doctor"}</div></td>
                       <td className="px-6 py-4"><div className="font-medium text-slate-700">{appointment.date}</div><div className="mt-1 text-xs text-slate-500">{appointment.time}</div></td>
                       <td className="px-6 py-4">
-                        <div className={`font-bold ${appointment.paymentStatus === "Paid" ? "text-emerald-700" : appointment.status === "Cancelled" ? "text-slate-500" : "text-amber-700"}`}>{appointment.paymentStatus === "Paid" ? ((appointment.paymentMethod === "Razorpay" || appointment.razorpayPaymentId) ? "Paid online" : "Paid offline") : appointment.status === "Cancelled" ? "Closed · cancelled" : appointment.paymentStatus === "Failed" ? "Payment failed" : "Awaiting payment"}</div>
-                        <div className="mt-1 text-xs text-slate-500">{appointment.paymentStatus === "Paid" ? `₹${Number(appointment.paymentAmount || appointment.doctorId?.fee || 0).toLocaleString("en-IN")} · ${appointment.paymentMethod || "Recorded"}` : appointment.status === "Cancelled" ? "No collection due" : `₹${Number(appointment.paymentAmount || appointment.doctorId?.fee || 0).toLocaleString("en-IN")} expected`}</div>
+                        <div className={`font-bold ${appointment.paymentStatus === "Paid" ? "text-emerald-700" : appointment.status === "Cancelled" ? "text-slate-500" : "text-amber-700"}`}>{appointment.paymentStatus === "Paid" ? ((appointment.paymentMethod === "Razorpay" || appointment.razorpayPaymentId) ? "Paid online" : "Paid offline") : appointment.status === "Cancelled" ? "Closed · cancelled" : appointment.paymentStatus === "Failed" ? "Payment failed" : appointment.status === "Pending" ? "Awaiting clinic approval" : "Awaiting payment"}</div>
+                        <div className="mt-1 text-xs text-slate-500">{appointment.paymentStatus === "Paid" ? `₹${Number(appointment.paymentAmount || (appointment.quotedFee ?? appointment.doctorId?.fee ?? 0)).toLocaleString("en-IN")} · ${appointment.paymentMethod || "Recorded"}` : appointment.status === "Cancelled" ? "No collection due" : `₹${Number(appointment.paymentAmount || (appointment.quotedFee ?? appointment.doctorId?.fee ?? 0)).toLocaleString("en-IN")} expected`}</div>
                       </td>
                       <td className="px-6 py-4">
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${appointment.status === "Confirmed" ? "bg-emerald-50 text-emerald-700" : appointment.status === "Cancelled" ? "bg-rose-50 text-rose-700" : appointment.status === "Completed" ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-700"}`}>{appointment.status}</span>
                       </td>
                       <td className="px-6 py-4">
-                        {appointment.status === "Confirmed" && appointment.rescheduleRequest?.status === "Pending" ? <div className="flex flex-wrap items-center gap-2"><button className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white" onClick={async () => { try { await api.patch(`/appointments/${appointment._id}/reschedule-request`, { decision: "approve" }); setNotice("Reschedule approved; patient email sent if SMTP is configured."); await loadDashboard(); } catch (e) { setError(e.response?.data?.message || "Could not approve request."); } }}>Approve {appointment.rescheduleRequest.date} {appointment.rescheduleRequest.time}</button><button className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700" onClick={async () => { try { await api.patch(`/appointments/${appointment._id}/reschedule-request`, { decision: "reject" }); setNotice("Reschedule request rejected; patient notified if SMTP is configured."); await loadDashboard(); } catch (e) { setError(e.response?.data?.message || "Could not reject request."); } }}>Reject</button></div> : appointment.status === "Confirmed" ? <div className="flex items-center gap-3">
-                          <button className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100" onClick={() => completeAppointment(appointment)}>{appointment.paymentStatus === "Paid" ? "Complete visit" : `Complete & collect ₹${Number(appointment.paymentAmount || appointment.doctorId?.fee || 0).toLocaleString("en-IN")}`}</button>
+                        {appointment.status === "Pending" ? <div className="flex flex-wrap gap-3">
+                          <button className="rounded-lg bg-teal-700 px-3 py-2 text-white" onClick={async () => {
+                            try {
+                              const { data } = await api.post(`/clinic/appointments/${appointment._id}/confirm`);
+                              setNotice(data.message);
+                              await loadDashboard();
+                            } catch (err) { setError(err.response?.data?.message || "Could not confirm request."); }
+                          }}>Confirm request</button>
+                          <button onClick={() => updateAppointment(appointment._id, "Cancelled")}>Decline</button>
+                        </div> : appointment.status === "Confirmed" && appointment.rescheduleRequest?.status === "Pending" ? <div className="flex flex-wrap items-center gap-2"><button className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white" onClick={async () => { try { await api.patch(`/appointments/${appointment._id}/reschedule-request`, { decision: "approve" }); setNotice("Reschedule approved; patient email sent if SMTP is configured."); await loadDashboard(); } catch (e) { setError(e.response?.data?.message || "Could not approve request."); } }}>Approve {appointment.rescheduleRequest.date} {appointment.rescheduleRequest.time}</button><button className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700" onClick={async () => { try { await api.patch(`/appointments/${appointment._id}/reschedule-request`, { decision: "reject" }); setNotice("Reschedule request rejected; patient notified if SMTP is configured."); await loadDashboard(); } catch (e) { setError(e.response?.data?.message || "Could not reject request."); } }}>Reject</button></div> : appointment.status === "Confirmed" ? <div className="flex items-center gap-3">
+                          <button className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100" onClick={() => completeAppointment(appointment)}>{appointment.paymentStatus === "Paid" ? "Complete visit" : `Complete & collect ₹${Number(appointment.paymentAmount || (appointment.quotedFee ?? appointment.doctorId?.fee ?? 0)).toLocaleString("en-IN")}`}</button>
                           <button className="px-2 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700" onClick={() => updateAppointment(appointment._id, "Cancelled")}>Cancel</button>
                         </div> : appointment.status === "Completed" && appointment.paymentStatus !== "Paid" ? <button className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100" onClick={() => { setCollectionMethod("Cash"); setCollectionModal(appointment); }}>Record offline payment</button> : <span className="text-xs text-slate-400">No actions</span>}
                       </td>

@@ -70,15 +70,15 @@ const mailTransporter = process.env.RESEND_API_KEY ? {
   : null;
 
 const { renderConfirmation } = require("./bookingPdf");
-function bookingMessage({ patientName, clinicName, doctorName, specialty, location, clinicPhone, date, time, status = "Confirmed", appointmentId, bookingReference }) {
+function bookingMessage({ patientName, clinicName, doctorName, specialty, fee, location, clinicPhone, date, time, status = "Confirmed", appointmentId, bookingReference }) {
 
   const bookingId = bookingReference || appointmentId;
   const from = process.env.MAIL_FROM || process.env.SMTP_USER;
-  const subject = status === "Confirmed" ? "Your MediCall AI appointment is confirmed" : `Your MediCall AI appointment was ${status.toLowerCase()}`;
+  const subject = status === "Pending" ? "Appointment request received — awaiting clinic approval" : status === "Confirmed" ? "Your MediCall AI appointment is confirmed" : `Your MediCall AI appointment was ${status.toLowerCase()}`;
   const confirmed = status === "Confirmed";
-  const fields = confirmed ? [
+  const fields = confirmed || status === "Pending" ? [
     ["Patient", patientName], ["Clinic", clinicName], ["Doctor", doctorName],
-    ["Specialty", specialty || "Contact the clinic"], ["Date", date], ["Time (clinic local time)", time],
+    ["Specialty", specialty || "Contact the clinic"], ["Visit fee", fee == null ? "Contact the clinic" : "INR " + fee], ["Date", date], ["Time (IST)", time],
     ["Clinic location", location?.address || location?.mapsUrl || "Contact the clinic for directions"],
     ...(clinicPhone ? [["Clinic phone", clinicPhone]] : []), ["Booking ID", String(bookingId)]
   ] : [["Date", date], ["Time", time], ["Booking ID", String(bookingId)]];
@@ -102,11 +102,7 @@ async function sendAppointmentEmail(details) {
   const to = details.to;
   const attachments = [];
   if (confirmed) {
-    try {
-      attachments.push({ filename: `Booking-${bookingId}.pdf`, content: await renderConfirmation(html), contentType: "application/pdf", contentDisposition: "attachment" });
-    } catch {
-      console.warn("Booking PDF unavailable. Sending confirmation details in the email body.");
-    }
+    attachments.push({ filename: `Booking-${bookingId}.pdf`, content: await renderConfirmation(fields), contentType: "application/pdf", contentDisposition: "attachment" });
   }
   await sendGmail(mailbox.token, { from: mailbox.email, to, subject, html: attachments.length ? html + "<p>Your booking confirmation PDF is attached. Download it for your visit.</p>" : html, attachments,
     text: [subject, ...(attachments.length ? ["Your booking confirmation PDF is attached."] : []), ...fields.map(([label, value]) => `${label}: ${value}`)].join("\n") });
@@ -442,29 +438,20 @@ app.post("/api/chat", async (req, res) => {
           bookingSessions.set(conversationId, session);
           return res.json({ reply: "I still need a few details before I can confirm. " + ({name:'What is your full name?',phone:'What phone number should the clinic use?',email:'What email address should receive the confirmation?',doctor:'Which doctor would you like?',date:'What date would you prefer?',time:'What time would you prefer?'}[session.step]), bookingCreated: false, bookingState: session.step });
         }
-        const [year, month, day] = session.date.split('-').map(Number); const [hour, minute] = session.time.split(':').map(Number);
-        const apptDate = new Date(year, month - 1, day, hour, minute);
-        const dayOfWeek = apptDate.getDay();
-        const clinicHours = (clinic.businessHours || []).find((item) => item.dayOfWeek === dayOfWeek);
-        const outsideClinicHours = !clinicHours || clinicHours.isOpen === false || `${String(hour).padStart(2,"0")}:${String(minute).padStart(2,"0")}` < (clinicHours?.openTime || "09:00") || `${String(hour).padStart(2,"0")}:${String(minute).padStart(2,"0")}` >= (clinicHours?.closeTime || "17:00");
-        if (apptDate.getTime() <= Date.now() || apptDate.getFullYear() !== year || apptDate.getMonth() !== month-1 || apptDate.getDate() !== day || minute > 59 || outsideClinicHours) {
-          session.step = apptDate.getTime() <= Date.now() ? 'date' : 'time'; bookingSessions.set(conversationId, session);
-          const reply = session.step === 'date' ? "That date must be in the future. What future date would you prefer?" : (!clinicHours || clinicHours.isOpen === false ? "The clinic is closed on that day. Please choose one of its working days." : `The clinic is open from ${clinicHours.openTime} to ${clinicHours.closeTime}. Please choose a time within these hours.`);
-          return res.json({ reply, bookingCreated: false, bookingState: session.step });
+        if (!futureRequest(session.date, session.time)) {
+          session.step = "date";
+          bookingSessions.set(conversationId, session);
+          return res.json({ reply: "Please choose a future date and time (IST).", bookingCreated: false, bookingState: session.step });
         }
         try {
-          if (!(await slotsFor(clinic._id, doctor._id, session.date)).includes(session.time)) {
-            session.step = "time";
-            return res.json({ reply: "This slot is unavailable. Please choose another date or time.", bookingCreated: false });
-          }
-          const appointment = await createAppointment({ clinicId: clinic._id, doctorId: doctor._id, patientName: session.patientName, patientEmail: session.patientEmail, phone: session.phone, date: session.date, time: session.time, reason: session.reason || '' });
+          const appointment = await createAppointment({ status: "Pending", quotedFee: doctor.fee, clinicId: clinic._id, doctorId: doctor._id, patientName: session.patientName, patientEmail: session.patientEmail, phone: session.phone, date: session.date, time: session.time, reason: session.reason || '' });
           let emailSent = false;
-          try { emailSent = await sendAppointmentEmail({ clinicId: appointment.clinicId, to: session.patientEmail, patientName: session.patientName, clinicName: clinic.clinicName, doctorName: doctor.name, specialty: doctor.specialization, location: clinic.location, clinicPhone: clinic.phone, date: session.date, time: session.time, status: appointment.status, appointmentId: appointment._id, bookingReference: appointment.bookingReference }); }
+          try { emailSent = await sendAppointmentEmail({ clinicId: appointment.clinicId, to: session.patientEmail, patientName: session.patientName, clinicName: clinic.clinicName, doctorName: doctor.name, specialty: doctor.specialization, fee: doctor.fee, location: clinic.location, clinicPhone: clinic.phone, date: session.date, time: session.time, status: appointment.status, appointmentId: appointment._id, bookingReference: appointment.bookingReference }); }
           catch (mailError) { console.error("Chat booking email failed:", mailError.message); }
           await recordConversation({ clinicId: clinic._id, conversationId, channel: req.body?.channel === "voice" ? "voice" : "chat", appointmentId: appointment._id });
           bookingSessions.delete(conversationId);
           const bookingId = appointment.bookingReference;
-          const reply = `Bahut badhiya, ${session.patientName}! Aapki appointment successfully confirm ho gayi hai.
+          const reply = `Bahut badhiya, ${session.patientName}! Aapki request clinic ko mil gayi hai. Clinic doctor ki availability check karke appointment confirm karega.
 
 Doctor: ${doctor.name} (${doctor.specialization})
 Clinic: ${clinic.clinicName}
@@ -472,7 +459,7 @@ Date: ${session.date}
 Time: ${session.time}
 Booking ID: ${bookingId}
 
-${emailSent ? "Confirmation email bhi bhej diya gaya hai." : "Confirmation email abhi nahi bheja ja saka; please clinic se contact karein."}
+${emailSent ? "Request receipt email bhi bhej diya gaya hai." : "Request receipt email abhi nahi bheja ja saka; please clinic se contact karein."}
 
 MediCall AI se baat karne ke liye shukriya! Aapse baat karke achha laga. Apna khayal rakhiye!`;
           return res.status(201).json({ reply, languageCode: "hi-IN", bookingCreated: true, appointment: { id: appointment._id, bookingId, bookingReference: bookingId, patientName: session.patientName, phone: session.phone, doctorName: doctor.name, specialization: doctor.specialization, clinicName: clinic.clinicName, date: session.date, time: session.time, status: appointment.status } });
@@ -534,21 +521,15 @@ Return ONLY valid JSON matching: {"reply":"text to show user","bookingIntent":tr
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
         return res.json({ reply: "Please provide the appointment date as YYYY-MM-DD and time as HH:MM, then confirm again.", bookingCreated: false });
       }
-      const [year, month, day] = date.split("-").map(Number);
-      const [hour, minute] = time.split(":").map(Number);
-      const appointmentDate = new Date(year, month - 1, day, hour, minute);
-      if (appointmentDate.getFullYear() !== year || appointmentDate.getMonth() !== month - 1 || appointmentDate.getDate() !== day || appointmentDate.getHours() !== hour || appointmentDate.getMinutes() !== minute || appointmentDate.getTime() <= Date.now()) {
-        return res.json({ reply: "That date or time is not a valid future appointment. Please provide a future date and time, then confirm again.", bookingCreated: false });
-      }
-      if (!(await slotsFor(clinic._id, doctor._id, date)).includes(time)) return res.json({ reply: "This slot is unavailable. Please choose another date or time.", bookingCreated: false });
+      if (!futureRequest(date, time)) return res.json({ reply: "Please choose a future date and time (IST).", bookingCreated: false });
       try {
-        const appointment = await createAppointment({ clinicId: clinic._id, doctorId: doctor._id, patientName, patientEmail, phone, date, time, reason });
+        const appointment = await createAppointment({ status: "Pending", quotedFee: doctor.fee, clinicId: clinic._id, doctorId: doctor._id, patientName, patientEmail, phone, date, time, reason });
         let emailSent = false;
-        try { emailSent = await sendAppointmentEmail({ clinicId: appointment.clinicId, to: patientEmail, patientName, clinicName: clinic.clinicName, doctorName: doctor.name, specialty: doctor.specialization, location: clinic.location, clinicPhone: clinic.phone, date, time, status: appointment.status, appointmentId: appointment._id, bookingReference: appointment.bookingReference }); }
+        try { emailSent = await sendAppointmentEmail({ clinicId: appointment.clinicId, to: patientEmail, patientName, clinicName: clinic.clinicName, doctorName: doctor.name, specialty: doctor.specialization, fee: doctor.fee, location: clinic.location, clinicPhone: clinic.phone, date, time, status: appointment.status, appointmentId: appointment._id, bookingReference: appointment.bookingReference }); }
         catch (mailError) { console.error("AI booking email failed:", mailError.message); }
         await recordConversation({ clinicId: clinic._id, conversationId, channel: req.body?.channel === "voice" ? "voice" : "chat", appointmentId: appointment._id });
         return res.status(201).json({
-          reply: `Bahut badhiya, ${patientName}! Aapki appointment successfully confirm ho gayi hai.
+          reply: `Bahut badhiya, ${patientName}! Aapki request clinic ko mil gayi hai. Clinic doctor ki availability check karke appointment confirm karega.
 
 Doctor: ${doctor.name} (${doctor.specialization})
 Clinic: ${clinic.clinicName}
@@ -556,7 +537,7 @@ Date: ${date}
 Time: ${time}
 Booking ID: ${appointment.bookingReference}
 
-${emailSent ? "Confirmation email bhi bhej diya gaya hai." : "Confirmation email abhi nahi bheja ja saka; please clinic se contact karein."}
+${emailSent ? "Request receipt email bhi bhej diya gaya hai." : "Request receipt email abhi nahi bheja ja saka; please clinic se contact karein."}
 
 MediCall AI se baat karne ke liye shukriya! Aapse baat karke achha laga. Apna khayal rakhiye!`,
           languageCode: "hi-IN",
@@ -668,6 +649,11 @@ async function withBookingReference(date, time, write) {
   throw new Error("Could not allocate a booking reference.");
 }
 
+function futureRequest(date, time) {
+  return scheduling.validDay(date) && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) &&
+    Date.parse(date + "T" + time + ":00+05:30") > Date.now();
+}
+
 function createAppointment(values) {
   return withBookingReference(values.date, values.time, bookingReference =>
     Appointment.create({ ...values, bookingReference }));
@@ -724,7 +710,7 @@ const appointmentSchema = new Schema(
     },
     status: {
       type: String,
-      enum: ["Confirmed", "Cancelled", "Completed"],
+      enum: ["Pending", "Confirmed", "Cancelled", "Completed"],
       default: "Confirmed",
     },
     paymentStatus: { type: String, enum: ["Pending", "Paid", "Failed", "Refunded"], default: "Pending" },
@@ -740,6 +726,7 @@ const appointmentSchema = new Schema(
       status: { type: String, enum: ["None", "Pending", "Approved", "Rejected"], default: "None" },
       requestedAt: { type: Date, default: null },
     },
+    quotedFee: Number,
     doctorUnavailableNotice: { type: Boolean, default: false },
     videoRoomId: { type: String, default: "" },
     alternativeDates: { type: [String], default: [] },
@@ -1767,7 +1754,7 @@ async function bookVisit(req, res, offline) {
       appointmentDate.getDate() !== day ||
       appointmentDate.getHours() !== hour ||
       appointmentDate.getMinutes() !== minute ||
-      (completed ? appointmentDate.getTime() > Date.now() : appointmentDate.getTime() <= Date.now())
+      (completed ? appointmentDate.getTime() > Date.now() : !futureRequest(date, time))
     ) {
       return res.status(400).json({
         message: completed ? "Choose the actual visit time, up to now." : "Choose a valid future appointment time.",
@@ -1801,10 +1788,10 @@ async function bookVisit(req, res, offline) {
     const hours = (clinic.businessHours || []).find((item) => item.dayOfWeek === dayOfWeek);
     const opensAt = hours?.openTime || "09:00";
     const closesAt = hours?.closeTime || "17:00";
-    if (!hours || hours.isOpen === false) {
+    if (offline && (!hours || hours.isOpen === false)) {
       return res.status(400).json({ message: "The clinic is closed on the selected day. Please choose one of its working days." });
     }
-    if (time < opensAt || time >= closesAt) {
+    if (offline && (time < opensAt || time >= closesAt)) {
       return res.status(400).json({ message: `The clinic is open from ${opensAt} to ${closesAt} on the selected day. Please choose a time within these hours.` });
     }
 
@@ -1820,12 +1807,14 @@ async function bookVisit(req, res, offline) {
       });
     }
 
-    if (!(await slotsFor(clinicId, doctorId, date)).includes(time)) return res.status(409).json({ message: "This slot is unavailable. Choose another time." });
+    if (offline && !(await slotsFor(clinicId, doctorId, date)).includes(time)) return res.status(409).json({ message: "This slot is unavailable. Choose another time." });
     const appointment = await createAppointment({
       clinicId,
       doctorId,
       patientName: patientName.trim(),
       patientEmail: normalizedEmail || undefined,
+      status: offline ? "Confirmed" : "Pending",
+      quotedFee: doctor.fee,
       bookingSource: offline ? "Offline" : "Online",
       phone: phone.trim(),
       date,
@@ -1838,13 +1827,13 @@ async function bookVisit(req, res, offline) {
 
     let emailSent = false;
     try {
-      if (normalizedEmail) emailSent = await sendAppointmentEmail({ clinicId: appointment.clinicId, to: normalizedEmail, patientName: appointment.patientName, clinicName: clinic.clinicName, doctorName: doctor.name, specialty: doctor.specialization, location: clinic.location, clinicPhone: clinic.phone, date: appointment.date, time: appointment.time, status: appointment.status, appointmentId: appointment._id, bookingReference: appointment.bookingReference });
+      if (normalizedEmail) emailSent = await sendAppointmentEmail({ clinicId: appointment.clinicId, to: normalizedEmail, patientName: appointment.patientName, clinicName: clinic.clinicName, doctorName: doctor.name, specialty: doctor.specialization, fee: doctor.fee, location: clinic.location, clinicPhone: clinic.phone, date: appointment.date, time: appointment.time, status: appointment.status, appointmentId: appointment._id, bookingReference: appointment.bookingReference });
     } catch (mailError) {
       console.error("Appointment confirmation email failed:", mailError.message);
     }
 
     return res.status(201).json({
-      message: !normalizedEmail ? "Offline appointment confirmed." : emailSent ? "Appointment confirmed. Confirmation email sent." : "Appointment confirmed, but email could not be sent. Check the Gmail connection in clinic settings.",
+      message: !offline ? (emailSent ? "Request received. Receipt emailed. Awaiting clinic approval." : "Request saved. Receipt email could not be sent. Awaiting clinic approval.") : !normalizedEmail ? "Offline appointment confirmed." : emailSent ? "Appointment confirmed. Confirmation email sent." : "Appointment confirmed, but email could not be sent. Check the Gmail connection in clinic settings.",
       emailSent,
       appointment: {
         id: appointment._id,
@@ -2176,7 +2165,7 @@ app.patch(
       const appointment = await Appointment.findOne({
         _id: req.params.id,
         clinicId: req.clinicId,
-        status: status === "Cancelled" ? "Confirmed" : { $in: ["Confirmed", "Completed"] },
+        status: status === "Cancelled" ? { $in: ["Confirmed", "Pending"] } : { $in: ["Confirmed", "Completed"] },
       }).populate("doctorId", "name specialization fee");
 
       if (!appointment) {
@@ -2195,7 +2184,7 @@ app.patch(
         }
         const amount = Number(appointment.paymentAmount) > 0
           ? Number(appointment.paymentAmount)
-          : Number(appointment.doctorId?.fee || 0);
+          : Number(appointment.quotedFee ?? appointment.doctorId?.fee ?? 0);
         if (!Number.isFinite(amount) || amount <= 0) {
           return res.status(400).json({ message: "Set a valid consultation fee for this doctor before recording payment." });
         }
@@ -2345,10 +2334,10 @@ app.post("/api/patient/appointments/:id/reschedule-request", protectPatient, asy
 app.get("/api/patient/appointments/:id/confirmation", protectPatient, async (req, res) => {
   const patient = await Patient.findById(req.patientId).select("email");
   if (!patient || !mongoose.isValidObjectId(req.params.id)) return res.sendStatus(404);
-  const a = await Appointment.findOne({ _id: req.params.id, patientEmail: patient.email, status: "Confirmed" }).populate("clinicId", "clinicName location phone").populate("doctorId", "name specialization");
+  const a = await Appointment.findOne({ _id: req.params.id, patientEmail: patient.email, status: "Confirmed" }).populate("clinicId", "clinicName location phone").populate("doctorId", "name specialization fee");
   if (!a) return res.sendStatus(404);
-  const { html } = bookingMessage({ patientName: a.patientName, clinicName: a.clinicId?.clinicName, doctorName: a.doctorId?.name, specialty: a.doctorId?.specialization, location: a.clinicId?.location, clinicPhone: a.clinicId?.phone, date: a.date, time: a.time, bookingReference: a.bookingReference || a._id });
-  res.set("Cache-Control","no-store").type("application/pdf").send(await renderConfirmation(html));
+  const { fields } = bookingMessage({ fee: a.quotedFee ?? a.doctorId?.fee, patientName: a.patientName, clinicName: a.clinicId?.clinicName, doctorName: a.doctorId?.name, specialty: a.doctorId?.specialization, location: a.clinicId?.location, clinicPhone: a.clinicId?.phone, date: a.date, time: a.time, bookingReference: a.bookingReference || a._id });
+  res.set("Cache-Control","no-store").type("application/pdf").send(await renderConfirmation(fields));
 });
 
 app.get("/api/patient/appointments", protectPatient, async (req, res) => {
@@ -2371,7 +2360,7 @@ app.get("/api/patient/appointments", protectPatient, async (req, res) => {
 app.patch("/api/patient/appointments/:id/cancel", protectPatient, async (req, res) => {
   try {
     const patient = await Patient.findById(req.patientId).select("email");
-    const appointment = await Appointment.findOneAndUpdate({ _id: req.params.id, patientEmail: patient?.email, status: "Confirmed" }, { $set: { status: "Cancelled" } }, { new: true });
+    const appointment = await Appointment.findOneAndUpdate({ _id: req.params.id, patientEmail: patient?.email, status: { $in: ["Pending", "Confirmed"] } }, { $set: { status: "Cancelled" } }, { new: true });
     if (!appointment) return res.status(404).json({ message: "Appointment not found or already updated." });
     let emailSent = false; try { emailSent = await emailAppointmentUpdate(appointment, "Appointment cancelled", "Your appointment has been cancelled", "Your appointment is now cancelled."); } catch (e) { console.error("Cancel email:", e.message); }
     return res.json({ message: "Appointment cancelled.", emailSent, appointment });
@@ -2424,7 +2413,7 @@ app.post("/api/payments/create-order", protectPatient, async (req, res) => {
     const appointment = await Appointment.findOne({ _id: req.body?.appointmentId, patientEmail: patient?.email, status: "Confirmed" }).populate("doctorId", "fee name");
     if (!appointment) return res.status(404).json({ message: "Appointment not found." });
     if (appointment.paymentStatus === "Paid") return res.status(409).json({ message: "This appointment is already paid." });
-    const amount = Math.round(Number(appointment.doctorId?.fee || 0) * 100);
+    const amount = Math.round(Number(appointment.quotedFee ?? appointment.doctorId?.fee ?? 0) * 100);
     if (!amount) return res.status(400).json({ message: "Consultation fee is not configured." });
     const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
     const response = await fetch("https://api.razorpay.com/v1/orders", { method: "POST", headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" }, body: JSON.stringify({ amount, currency: "INR", receipt: `mc_${appointment._id.toString().slice(-18)}`, notes: { appointmentId: appointment._id.toString(), clinicId: appointment.clinicId.toString() } }) });
@@ -2510,16 +2499,47 @@ app.get("/api/patient/prescriptions", protectPatient, async (req, res) => {
 });
 const clinicGmail = require("./clinicGmail");
 clinicGmail.routes(app, protect, Clinic);
+async function notifyBooking(appointment) {
+  const clinic = await Clinic.findById(appointment.clinicId);
+  const doctor = appointment.doctorId;
+  return sendAppointmentEmail({
+    clinicId: clinic._id, clinicName: clinic.clinicName, clinicPhone: clinic.phone, location: clinic.location,
+    patientName: appointment.patientName, to: appointment.patientEmail, doctorName: doctor?.name,
+    specialty: doctor?.specialization, fee: appointment.quotedFee ?? doctor?.fee,
+    date: appointment.date, time: appointment.time, status: appointment.status,
+    appointmentId: appointment._id, bookingReference: appointment.bookingReference
+  });
+}
+
+app.post("/api/clinic/appointments/:id/confirm", protect, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.sendStatus(400);
+  const scope = { _id: req.params.id, clinicId: req.clinicId, status: "Pending" };
+  const request = await Appointment.findOne(scope);
+  if (!request) return res.status(409).json({ message: "This request is no longer pending." });
+  const slots = await slotsFor(req.clinicId, request.doctorId, request.date);
+  if (!slots.includes(request.time)) return res.status(409).json({
+    message: "The doctor has no available slot at this time. Check the approved schedule, leave and existing bookings before confirming."
+  });
+  let appointment;
+  try {
+    appointment = await Appointment.findOneAndUpdate(scope, { status: "Confirmed" }, { new: true })
+      .populate("doctorId", "name specialization fee");
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ message: "Another appointment already occupies this slot." });
+    throw err;
+  }
+  if (!appointment) return res.status(409).json({ message: "This request was already updated." });
+  const sent = await notifyBooking(appointment).catch(() => false);
+  res.json({ message: sent ? "Appointment confirmed. Confirmation PDF emailed." : "Appointment confirmed. Email failed. Use Resend email after checking the clinic Gmail connection." });
+});
+
 app.post("/api/clinic/appointments/:id/resend-confirmation", protect, async (req,res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.sendStatus(400);
-  const appointment = await Appointment.findOne({_id:req.params.id,clinicId:req.clinicId,status:"Confirmed"}).populate("doctorId","name specialization");
-  if (!appointment?.patientEmail) return res.status(404).json({message:"Confirmed appointment with a patient email required."});
-  const clinic = await Clinic.findById(req.clinicId);
-  try {
-    const sent = await sendAppointmentEmail({clinicId:clinic._id,clinicName:clinic.clinicName,clinicPhone:clinic.phone,location:clinic.location,to:appointment.patientEmail,patientName:appointment.patientName,doctorName:appointment.doctorId?.name,specialty:appointment.doctorId?.specialization,date:appointment.date,time:appointment.time,appointmentId:appointment._id,bookingReference:appointment.bookingReference});
-    if (sent) return res.json({message:"Confirmation sent."});
-  } catch {}
-  res.status(503).json({message:"Could not send confirmation. Check the Gmail connection in clinic settings."});
+  const appointment = await Appointment.findOne({ _id: req.params.id, clinicId: req.clinicId, status: { $in: ["Pending", "Confirmed"] } })
+    .populate("doctorId", "name specialization fee");
+  if (!appointment?.patientEmail) return res.status(404).json({ message: "Appointment with a patient email required." });
+  const sent = await notifyBooking(appointment).catch(() => false);
+  res.status(sent ? 200 : 503).json({ message: sent ? "Email sent." : "Check the Gmail connection in clinic settings." });
 });
 require("./clinicBilling")(app, protect, Appointment, { Clinic, sendEmail: mailTransporter ? sendClinicPlanEmail : null });
 require("./homeLabs").registerLabRequests(app, { Clinic, listedClinics, protect, protectPatient });
