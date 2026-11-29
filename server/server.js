@@ -2164,6 +2164,8 @@ app.patch(
         return res.status(400).json({ message: "Invalid appointment ID." });
       }
 
+      if (status === "Cancelled") return await cancelAndNotify({ _id: req.params.id, clinicId: req.clinicId }, res);
+
       const appointment = await Appointment.findOne({
         _id: req.params.id,
         clinicId: req.clinicId,
@@ -2362,10 +2364,8 @@ app.get("/api/patient/appointments", protectPatient, async (req, res) => {
 app.patch("/api/patient/appointments/:id/cancel", protectPatient, async (req, res) => {
   try {
     const patient = await Patient.findById(req.patientId).select("email");
-    const appointment = await Appointment.findOneAndUpdate({ _id: req.params.id, patientEmail: patient?.email, status: { $in: ["Pending", "Confirmed"] } }, { $set: { status: "Cancelled" } }, { new: true });
-    if (!appointment) return res.status(404).json({ message: "Appointment not found or already updated." });
-    let emailSent = false; try { emailSent = await emailAppointmentUpdate(appointment, "Appointment cancelled", "Your appointment has been cancelled", "Your appointment is now cancelled."); } catch (e) { console.error("Cancel email:", e.message); }
-    return res.json({ message: "Appointment cancelled.", emailSent, appointment });
+    if (!patient?.email) return res.status(404).json({ message: "Patient account not found." });
+    return await cancelAndNotify({ _id: req.params.id, patientEmail: patient.email }, res);
   } catch (e) { return res.status(500).json({ message: "Could not cancel appointment." }); }
 });
 
@@ -2501,6 +2501,18 @@ app.get("/api/patient/prescriptions", protectPatient, async (req, res) => {
 });
 const clinicGmail = require("./clinicGmail");
 clinicGmail.routes(app, protect, Clinic);
+async function cancelAndNotify(scope, res) {
+  const appointment = await Appointment.findOneAndUpdate(
+    { ...scope, status: { $in: ["Confirmed", "Pending"] } },
+    { $set: { status: "Cancelled" } }, { new: true }
+  ).populate("doctorId", "name specialization");
+  if (!appointment) return res.status(409).json({ message: "Appointment unavailable or already updated." });
+  const emailSent = appointment.patientEmail ? await notifyBooking(appointment).catch(() => false) : false;
+  const message = emailSent ? "Appointment cancelled. Cancellation email sent to the patient."
+    : appointment.patientEmail ? "Appointment cancelled. Email could not be sent. The clinic can retry from Appointments."
+    : "Appointment cancelled. No patient email address is on file.";
+  return res.json({ appointment, emailSent, message });
+}
 async function notifyBooking(appointment) {
   const clinic = await Clinic.findById(appointment.clinicId);
   const doctor = appointment.doctorId;
@@ -2539,7 +2551,7 @@ app.post("/api/clinic/appointments/:id/confirm", protect, async (req, res) => {
 
 app.post("/api/clinic/appointments/:id/resend-confirmation", protect, async (req,res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.sendStatus(400);
-  const appointment = await Appointment.findOne({ _id: req.params.id, clinicId: req.clinicId, status: { $in: ["Pending", "Confirmed"] } })
+  const appointment = await Appointment.findOne({ _id: req.params.id, clinicId: req.clinicId, status: { $in: ["Pending", "Confirmed", "Cancelled"] } })
     .populate("doctorId", "name specialization fee");
   if (!appointment?.patientEmail) return res.status(404).json({ message: "Appointment with a patient email required." });
   const sent = await notifyBooking(appointment).catch(() => false);

@@ -20,8 +20,9 @@ test("request without shifts, receipt, clinic approval and PDF, repeat approval"
   t.mock.method(Appointment, "findOne", async scope => record.status === scope.status && record.clinicId === scope.clinicId ? record : null);
   t.mock.method(Appointment, "findOneAndUpdate", (scope, update) => ({
     populate() {
-      assert.equal(record.status, scope.status);
-      record.status = update.status;
+      if (scope.status.$in && !scope.status.$in.includes(record.status)) return null;
+      if (!scope.status.$in) assert.equal(record.status, scope.status);
+      record.status = update.$set?.status || update.status;
       return { ...record, doctorId: doctor };
     }
   }));
@@ -53,4 +54,15 @@ test("request without shifts, receipt, clinic approval and PDF, repeat approval"
   assert.match(messages[1], /JVBERi0/); // Base64 PDF header.
   assert.equal((await confirm()).code, 409);
   assert.equal(messages.length, 2);
+  t.mock.method(mongoose.model("Patient"), "findById", () => ({ select: async () => ({email: details.patientEmail}) }));
+  const cancel = () => post("/api/patient/appointments/:id/cancel", {patientId:id(), params:{id:record._id}});
+  assert.equal((await cancel()).body.emailSent, true);
+  assert.match(messages[2], /cancelled/i);
+  assert.doesNotMatch(messages[2], /application\/pdf/i);
+  assert.equal((await cancel()).code, 409);
+  assert.equal(messages.length, 3);
+  record.status = "Pending";
+  const declined = await post("/api/appointments/:id/status", {clinicId:clinic._id, params:{id:record._id}, body:{status:"Cancelled"}});
+  assert.equal(declined.body.emailSent, true);
+  assert.match(messages[3], /cancelled/i);
 });

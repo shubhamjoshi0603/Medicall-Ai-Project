@@ -1147,7 +1147,7 @@ export default function App() {
   async function cancelPatientAppointment(id) {
     try {
       const { data } = await axios.patch(`${API}/patient/appointments/${id}/cancel`, {}, { headers: { Authorization: `Bearer ${patientToken}` } });
-      setNotice(data.message + (data.emailSent ? " Cancellation email sent." : " Email could not be sent; SMTP may not be configured."));
+      setNotice(data.message);
       await loadPatientAppointments();
     } catch (err) { setError(err.response?.data?.message || "Could not cancel appointment."); }
   }
@@ -1848,10 +1848,10 @@ export default function App() {
                     <tr key={appointment._id} className="transition hover:bg-slate-50/70">
                       <td className="px-6 py-4">
                         <div className="font-semibold text-slate-800">{appointment.patientName}{appointment.bookingSource === "Offline" && <small className="ml-2">Offline</small>}</div>
-                        <div className="mt-1 text-xs text-slate-500">{appointment.phone}</div>{["Pending", "Confirmed"].includes(appointment.status) && appointment.patientEmail && <button type="button" onClick={async () => {
+                        <div className="mt-1 text-xs text-slate-500">{appointment.phone}</div>{["Pending", "Confirmed", "Cancelled"].includes(appointment.status) && appointment.patientEmail && <button type="button" onClick={async () => {
                           try { await api.post(`/clinic/appointments/${appointment._id}/resend-confirmation`); setNotice("Email sent."); }
                           catch (err) { setError(err.response?.data?.message || "Could not send confirmation."); }
-                        }}>{appointment.status === "Pending" ? "Resend request receipt" : "Resend confirmation email"}</button>}<div className="mt-1 text-[10px] font-semibold text-slate-400">{appointment.bookingReference || appointment._id}</div>
+                        }}>{appointment.status === "Pending" ? "Resend request receipt" : appointment.status === "Cancelled" ? "Resend cancellation email" : "Resend confirmation email"}</button>}<div className="mt-1 text-[10px] font-semibold text-slate-400">{appointment.bookingReference || appointment._id}</div>
                       </td>
                       <td className="px-6 py-4"><div className="font-medium text-slate-700">{appointment.doctorId?.name || "Doctor"}</div></td>
                       <td className="px-6 py-4"><div className="font-medium text-slate-700">{appointment.date}</div><div className="mt-1 text-xs text-slate-500">{appointment.time}</div></td>
