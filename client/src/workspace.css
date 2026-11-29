@@ -100,3 +100,11 @@
   color: #104a46;
 }
 .app-shell .doctor-welcome-actions .doctor-open-agenda:hover { background: #c9f3e8; }
+
+.patient-directory .directory-clinic { margin-top:1.25rem; padding-top:1.25rem; border-top:1px solid var(--pt-line); }
+.patient-directory .directory-clinic h3, .patient-directory > header h2 { font-size:1.25rem; font-weight:750; }
+.patient-directory .directory-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.85rem; margin-top:1rem; }
+.patient-directory .directory-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:.75rem; padding:1rem; border:1px solid var(--pt-line); border-radius:1rem; background:var(--pt-row); overflow-wrap:anywhere; }
+.patient-directory .directory-booking { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; border-top:1px solid var(--pt-line); padding-top:.75rem; font-weight:700; }
+.app-shell .patient-directory .directory-booking button { background:#086b70; color:white; }
+.care-review > h2 { padding:1.25rem 1.2rem .75rem; font-size:1.4rem; font-weight:750; }

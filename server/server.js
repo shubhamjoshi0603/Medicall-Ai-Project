@@ -596,6 +596,7 @@ const clinicSchema = new Schema(
       type: [{
         dayOfWeek: { type: Number, min: 0, max: 6, required: true },
         isOpen: { type: Boolean, default: true },
+        eveningOpen: String, eveningClose: String,
         openTime: { type: String, default: "09:00" },
         closeTime: { type: String, default: "17:00" },
       }],
@@ -1225,7 +1226,10 @@ app.patch("/api/clinic/profile", protect, async (req, res) => {
       const openTime = String(item.openTime || "09:00");
       const closeTime = String(item.closeTime || "17:00");
       if (dayOfWeek !== index || !/^\d{2}:\d{2}$/.test(openTime) || !/^\d{2}:\d{2}$/.test(closeTime) || (item.isOpen && openTime >= closeTime)) throw new Error("Check the opening and closing times for each working day.");
-      return { dayOfWeek, isOpen: Boolean(item.isOpen), openTime, closeTime };
+      const eveningOpen = item.eveningOpen || "", eveningClose = item.eveningClose || "";
+      const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (![openTime, closeTime].every(t => clock.test(t)) || ((eveningOpen || eveningClose) && (![eveningOpen, eveningClose].every(t => clock.test(t)) || eveningOpen < closeTime || eveningOpen >= eveningClose))) throw new Error("Enter valid, non-overlapping opening sessions.");
+      return { dayOfWeek, isOpen: Boolean(item.isOpen), openTime, closeTime, eveningOpen, eveningClose };
     });
     const clinic = await Clinic.findByIdAndUpdate(req.clinicId, { $set: { clinicName, adminName, email, phone, aiAgentName, businessHours: normalizedHours } }, { new: true, runValidators: true }).select("clinicName adminName email phone aiAgentName location businessHours");
     return res.json({ message: "Clinic profile and opening hours updated.", clinic });
@@ -1786,13 +1790,11 @@ async function bookVisit(req, res, offline) {
     }
     const dayOfWeek = new Date(year, month - 1, day).getDay();
     const hours = (clinic.businessHours || []).find((item) => item.dayOfWeek === dayOfWeek);
-    const opensAt = hours?.openTime || "09:00";
-    const closesAt = hours?.closeTime || "17:00";
     if (offline && (!hours || hours.isOpen === false)) {
       return res.status(400).json({ message: "The clinic is closed on the selected day. Please choose one of its working days." });
     }
-    if (offline && (time < opensAt || time >= closesAt)) {
-      return res.status(400).json({ message: `The clinic is open from ${opensAt} to ${closesAt} on the selected day. Please choose a time within these hours.` });
+    if (offline && !scheduling.openingSessions(hours).some(p => time >= p.openTime && time < p.closeTime)) {
+      return res.status(400).json({ message: `Choose a time within the clinic opening sessions.` });
     }
 
     const doctor = await Doctor.findOne({
@@ -2516,10 +2518,12 @@ app.post("/api/clinic/appointments/:id/confirm", protect, async (req, res) => {
   const scope = { _id: req.params.id, clinicId: req.clinicId, status: "Pending" };
   const request = await Appointment.findOne(scope);
   if (!request) return res.status(409).json({ message: "This request is no longer pending." });
-  const slots = await slotsFor(req.clinicId, request.doctorId, request.date);
-  if (!slots.includes(request.time)) return res.status(409).json({
-    message: "The doctor has no available slot at this time. Check the approved schedule, leave and existing bookings before confirming."
-  });
+  const day = await scheduling.scheduleForDay(schedulingModels, req.clinicId, request.doctorId, request.date);
+  const conflict = scheduling.unavailableReason(day, request.time);
+  if (conflict) {
+    const alternatives = day.slots.length ? " Available starts (IST): " + day.slots.slice(0, 5).join(", ") + "." : "";
+    return res.status(409).json({ message: request.date + " at " + request.time + " IST: " + conflict + alternatives + " The request remains pending." });
+  }
   let appointment;
   try {
     appointment = await Appointment.findOneAndUpdate(scope, { status: "Confirmed" }, { new: true })

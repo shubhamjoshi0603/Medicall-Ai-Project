@@ -14,24 +14,28 @@ function validDay(date) {
   return Number.isFinite(+parsed) && parsed.toISOString().slice(0,10) === date;
 }
 function minutes(time) { const [h,m] = time.split(":").map(Number); return h * 60 + m; }
+function openingSessions(hours) {
+  if (!hours?.isOpen) return [];
+  return hours.eveningOpen ? [hours, {openTime: hours.eveningOpen, closeTime: hours.eveningClose}] : [hours];
+}
 function slotTimes(hours, shifts, booked, date, now = new Date(), blocks = []) {
   if (!hours?.isOpen) return [];
-  const start = minutes(hours.openTime), end = minutes(hours.closeTime);
+  const sessions = openingSessions(hours);
   const weekday = new Date(date + "T12:00:00").getDay();
   const windows = shifts.filter(s => s.dayOfWeek === weekday);
   const slots = new Set();
   for (const window of windows) {
     if (!(window.slotMinutes > 0)) continue;
-    for (let t = minutes(window.startTime); t + window.slotMinutes <= Math.min(end, minutes(window.endTime)); t += window.slotMinutes) {
+    for (let t = minutes(window.startTime); t + window.slotMinutes <= minutes(window.endTime); t += window.slotMinutes) {
       const time = [Math.floor(t/60), t%60].map(n => String(n).padStart(2,"0")).join(":");
       const blocked = blocks.some(b => !b.startTime || (t < minutes(b.endTime) && t + window.slotMinutes > minutes(b.startTime)));
-      if (!blocked && t >= start && !booked.includes(time) && new Date(date + "T" + time + ":00+05:30") > now) slots.add(time);
+      if (!blocked && sessions.some(p => t >= minutes(p.openTime) && t + window.slotMinutes <= minutes(p.closeTime)) && !booked.includes(time) && new Date(date + "T" + time + ":00+05:30") > now) slots.add(time);
     }
   }
   return [...slots].sort();
 }
-async function availableSlots({ Doctor, Clinic, Appointment, Availability }, clinicId, doctorId, date, exceptId) {
-  if (!validDay(date) || !mongoose.isValidObjectId(clinicId) || !mongoose.isValidObjectId(doctorId)) return [];
+async function scheduleForDay({ Doctor, Clinic, Appointment, Availability }, clinicId, doctorId, date, exceptId) {
+  if (!validDay(date) || !mongoose.isValidObjectId(clinicId) || !mongoose.isValidObjectId(doctorId)) return { slots: [], reason: 'Invalid doctor, clinic or date.' };
   const scope = { clinicId, doctorId };
   const [doctor, clinic, leave, shifts, booked] = await Promise.all([
     Doctor.exists({ _id: doctorId, clinicId, isActive: true }), Clinic.findById(clinicId).select("businessHours"),
@@ -39,9 +43,23 @@ async function availableSlots({ Doctor, Clinic, Appointment, Availability }, cli
     Availability.find({ ...scope, approved: true }).lean(),
     Appointment.find({ ...scope, date, status: "Confirmed", ...(exceptId && { _id: { $ne: exceptId } }) }).distinct("time"),
   ]);
-  if (!doctor || !clinic) return [];
+  if (!doctor || !clinic) return { slots: [], reason: 'The doctor or clinic is no longer active.' };
   const hours = clinic.businessHours.find(h => h.dayOfWeek === new Date(date + "T12:00:00").getDay());
-  return slotTimes(hours, shifts, booked, date, new Date(), leave);
+  const now = new Date();
+  const slots = slotTimes(hours, shifts, booked, date, now, leave);
+  return { slots, hours, shifts, booked, date, now, leave };
+}
+async function availableSlots(...args) {
+  return (await scheduleForDay(...args)).slots;
+}
+function unavailableReason(day, time) {
+  if (day.reason) return day.reason;
+  if (!day.hours?.isOpen) return "The clinic is closed on this weekday according to its weekly opening hours.";
+  if (new Date(day.date + "T" + time + ":00+05:30") <= day.now) return "The requested time has already passed.";
+  if (day.booked.includes(time)) return "Another appointment is already confirmed at this time.";
+  if (!openingSessions(day.hours).some(p => p.openTime <= time && time < p.closeTime)) return "Choose a time within the clinic's opening hours.";
+  if (day.leave.some(b => !b.startTime || (time >= b.startTime && time < b.endTime))) return "The doctor has approved time off.";
+  return "";
 }
 function register(app, models, { protect, protectDoctor }) {
   app.get("/api/public/slots", async (req, res) => {
@@ -82,4 +100,4 @@ function register(app, models, { protect, protectDoctor }) {
     res.json(item);
   });
 }
-module.exports = { slotTimes, validDay, availableSlots, register };
+module.exports = { openingSessions, slotTimes, validDay, availableSlots, scheduleForDay, unavailableReason, register };

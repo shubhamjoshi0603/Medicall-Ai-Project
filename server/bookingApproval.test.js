@@ -10,7 +10,7 @@ test("request without shifts, receipt, clinic approval and PDF, repeat approval"
   const doctor = { _id: id(), name: "Dr Example", specialization: "Cardiology", fee: 600 };
   const clinic = { _id: id(), clinicName: "Example Clinic", businessHours: [] };
   const details = { patientName: "Test Patient", phone: "9876543210", patientEmail: "patient@example.invalid",
-    doctorId: doctor._id, clinicId: clinic._id, date: "2090-06-14", time: "14:00" };
+    doctorId: doctor._id, clinicId: clinic._id, date: "2090-06-14", time: "13:30" };
   let record, slots = [];
   const messages = [];
   const Appointment = mongoose.model("Appointment");
@@ -25,7 +25,7 @@ test("request without shifts, receipt, clinic approval and PDF, repeat approval"
       return { ...record, doctorId: doctor };
     }
   }));
-  t.mock.method(scheduling, "availableSlots", async () => slots);
+  t.mock.method(scheduling, "scheduleForDay", async () => ({ slots: [], date: details.date, now: new Date(), booked: [], leave: [], hours: { isOpen: Boolean(slots.length), openTime: "09:00", closeTime: "14:00" } }));
   t.mock.method(gmail, "sender", async () => ({ email: "clinic@example.invalid", token: "test" }));
   t.mock.method(global, "fetch", async (url, options) => {
     if (url.includes("messages/send")) messages.push(Buffer.from(JSON.parse(options.body).raw, "base64url").toString());

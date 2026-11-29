@@ -1,8 +1,9 @@
+import { SlotOptions } from "./SchedulingTools.jsx";
 import LoginHeader from "./LoginHeader.jsx";
 import { EmailCode, EditDoctor, TeamRequests } from "./DoctorMembership.jsx";
 import PortalNavigation from "./PortalNavigation.jsx";
-const clinicSections = [[ "overview","Overview","spark"],["analytics","Analytics","message"],["appointments","Appointments","check"],["offline-booking","Offline booking","plus"],["labs","Home lab tests","check"],["patients","Patients","user"],["team","Doctors & team","user"],["reports","Reports","check"],["settings","Clinic settings","plus"],["billing","Subscription","check"]];
-const patientSections = [["care","Find care"],["account","Dashboard"],["appointments","Appointments"],["health","Health"],["records","Medical records"],["labs","Home lab requests"],["updates","Updates"],["payments","Payments"],["profile","My profile"],["family","Family members"],["ai","AI assistant"]];
+const clinicSections = [[ "overview","Overview","spark"],["analytics","Analytics","message"],["appointments","Appointments","check"],["offline-booking","Offline booking","plus"],["labs","Home lab tests","check"],["patients","Patients","user"],["team","Doctors & team","user"],["reports","Reports","check"],["settings","Clinic settings","plus"],["billing","Subscription","check"],["review","Review MediCall","message"]];
+const patientSections = [["care","Find care"],["account","Dashboard"],["appointments","Appointments"],["health","Health"],["records","Medical records"],["labs","Home lab requests"],["updates","Updates"],["payments","Payments"],["profile","My profile"],["family","Family members"],["ai","AI assistant"],["review","Review MediCall"]];
 
 import VideoRequests from "./VideoRequests.jsx";
 import PlatformReview, { PublicReviews } from "./PlatformReview.jsx";
@@ -284,6 +285,8 @@ export default function App() {
     const day = String(date.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
   };
+  const [customTime, setCustomTime] = useState(true);
+  const [preferredHour, preferredMinute] = (booking.time || "").split(":");
   const todayDateKey = dateKey(new Date());
   const nextVisit = patientAppointments.filter(a => a.status === "Confirmed" && new Date(a.date + "T" + a.time) >= new Date()).sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
   const tomorrowDate = new Date();
@@ -1434,6 +1437,7 @@ export default function App() {
           </aside>
           <PortalNavigation role="Patient" value={patientView} sections={patientView === "booking" ? [...patientSections, ["booking", "Book a visit"]] : patientSections}
             onChange={key => { setPatientView(key); setPatientProfileEditing(false); }} />
+          {patientView === "review" && <PlatformReview key={patientToken} api={API} role="patient" token={patientToken}/>}
           <section hidden={patientView !== "booking"} className="mx-auto max-w-5xl rounded-[2rem] border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
             <div className="mb-5"><p className="text-xs font-extrabold uppercase tracking-[.18em] text-teal-700">APPOINTMENT REQUEST</p><h2 className="mt-1 text-2xl font-black text-slate-950">Book a visit</h2><p className="mt-1 text-sm text-slate-500">Choose a registered clinic, doctor and available appointment time.</p></div>
             <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
@@ -1479,10 +1483,22 @@ export default function App() {
                     <span className="mb-2 block text-sm font-bold text-slate-700">Preferred date *</span>
                     <input className={`${field} min-h-12 rounded-xl bg-slate-50/70 px-4`} type="date" min={today} required value={booking.date} onChange={(e) => setBooking({ ...booking, time: "", date: e.target.value })} />
                   </label>
-                  <label className="block">
-                    <span className="mb-2 block text-sm font-bold text-slate-700">Preferred time *</span>
-                    <input type="time" className={field} required value={booking.time} onChange={(e) => setBooking({ ...booking, time: e.target.value })} />
-                  </label>
+                  <fieldset className="min-w-0">
+                    <legend className="mb-2 text-sm font-bold text-slate-700">Preferred time (IST) *</legend>
+                    <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={customTime} onChange={e => { setCustomTime(e.target.checked); setBooking({ ...booking, time: "" }); }}/>Choose my preferred time</label>
+                    {!customTime ? <select className={field} aria-label="Available times in IST" required value={booking.time} onChange={e => setBooking({ ...booking, time: e.target.value })}>
+                      <SlotOptions apiUrl={API} clinicId={selectedClinicId} doctorId={booking.doctorId} date={booking.date}/>
+                    </select> : <div className="grid grid-cols-2 gap-2">
+                      <select aria-label="Preferred hour" className={field} required value={preferredHour} onChange={e => setBooking({ ...booking, time: e.target.value + ":" + (preferredMinute || "00") })}>
+                        <option value="">Hour</option>
+                        {Array.from({length: 24}, (_, hour) => <option key={hour} value={String(hour).padStart(2, "0")}>{hour % 12 || 12} {hour < 12 ? "AM" : "PM"}</option>)}
+                      </select>
+                      <select aria-label="Preferred minute" className={field} required disabled={!preferredHour} value={preferredMinute || ""} onChange={e => setBooking({ ...booking, time: preferredHour + ":" + e.target.value })}>
+                        <option value="" disabled>Minute</option>
+                        {Array.from({length: 60}, (_, minute) => String(minute).padStart(2, "0")).map(minute => <option key={minute}>{minute}</option>)}
+                      </select>
+                    </div>}
+                  </fieldset>
                   <p className="text-sm sm:col-span-2">Choose a preferred time in IST. The clinic will confirm after checking the doctor’s schedule.</p>
                   <label className="block sm:col-span-2">
                     <span className="mb-2 block text-sm font-bold text-slate-700">Reason for visit <span className="font-normal text-slate-400">(optional)</span></span>
@@ -1706,7 +1722,7 @@ export default function App() {
           <PortalNavigation role="Clinic" value={clinicView} sections={clinicSections}
             onChange={key => { setClinicView(key); window.scrollTo({top: 0}); }} />
           {clinicView==="billing" && token && <Suspense fallback={<p className="p-6 text-sm text-slate-500">Loading subscription details.</p>}><ClinicBilling api={API} token={token}/></Suspense>}
-          {token && <PlatformReview key={token} api={API} token={token} role="clinic"/>}
+          {clinicView === "review" && token && <PlatformReview key={token} api={API} token={token} role="clinic"/>}
 
           <section id="clinic-analytics" data-clinic-panel="overview" hidden={clinicView !== "overview"} className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {[
@@ -1962,7 +1978,9 @@ export default function App() {
             }}>Connect Gmail for booking confirmations</button>
             <form onSubmit={saveClinicProfile} className="grid gap-4 md:grid-cols-2">
               {[[ "clinicName","Clinic name"],["adminName","Admin / contact person"],["email","Clinic email"],["phone","Clinic phone number"],["aiAgentName","AI assistant name"]].map(([key,label])=><label key={key} className="block"><span className="mb-1.5 block text-xs font-bold text-slate-600">{label}</span><input required={key!=="phone"} type={key==="email"?"email":key==="phone"?"tel":"text"} inputMode={key==="phone"?"tel":undefined} autoComplete={key==="phone"?"tel":undefined} maxLength={key==="aiAgentName"?50:key==="phone"?20:undefined} value={clinicProfileDraft[key] || ""} onChange={(e)=>setClinicProfileDraft((old)=>({...old,[key]:e.target.value}))} placeholder={key==="aiAgentName"?"e.g. MediCall Assistant":key==="phone"?"+91 98765 43210":"Enter "+label.toLowerCase()} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-800 outline-none focus:border-blue-500"/>{key==="aiAgentName" && <span className="mt-1 block text-[11px] text-slate-500">This name is shown to patients when they chat with your clinic assistant.</span>}{key==="phone" && <span className="mt-1 block text-[11px] text-slate-500">Optional. Patients can use this number to contact your clinic.</span>}</label>)}
-              <div className="md:col-span-2"><div className="mb-3"><h3 className="font-extrabold text-slate-900">Weekly opening hours</h3><p className="mt-1 text-xs font-semibold text-blue-700">Open {(clinicProfileDraft.businessHours || []).filter((item) => item.isOpen).length} days per week</p><p className="mt-1 text-xs text-slate-500">Select operating days and the opening / closing time.</p></div><div className="space-y-2">{(clinicProfileDraft.businessHours||[]).map((item,index)=><div key={item.dayOfWeek} className="grid grid-cols-[1fr_auto_1fr_1fr] items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3"><span className="text-xs font-bold text-slate-700">{clinicDays[item.dayOfWeek]}</span><label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600"><input type="checkbox" checked={item.isOpen} onChange={(e)=>setClinicProfileDraft((old)=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,isOpen:e.target.checked}:h)}))}/> Open</label><input type="time" disabled={!item.isOpen} value={item.openTime} onChange={(e)=>setClinicProfileDraft((old)=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,openTime:e.target.value}:h)}))} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs disabled:opacity-40"/><input type="time" disabled={!item.isOpen} value={item.closeTime} onChange={(e)=>setClinicProfileDraft((old)=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,closeTime:e.target.value}:h)}))} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs disabled:opacity-40"/></div>)}</div></div>
+              <div className="md:col-span-2"><div className="mb-3"><h3 className="font-extrabold text-slate-900">Weekly opening hours</h3><p className="mt-1 text-xs font-semibold text-blue-700">Open {(clinicProfileDraft.businessHours || []).filter((item) => item.isOpen).length} days per week</p><p className="mt-1 text-xs text-slate-500">Set each day’s first session and optionally add a second opening session after a break.</p></div><div className="space-y-2">{(clinicProfileDraft.businessHours||[]).map((item,index)=><div key={item.dayOfWeek} className="grid grid-cols-[1fr_auto_1fr_1fr] items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3"><span className="text-xs font-bold text-slate-700">{clinicDays[item.dayOfWeek]}</span><label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600"><input type="checkbox" checked={item.isOpen} onChange={(e)=>setClinicProfileDraft((old)=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,isOpen:e.target.checked}:h)}))}/> Open</label><input type="time" disabled={!item.isOpen} value={item.openTime} onChange={(e)=>setClinicProfileDraft((old)=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,openTime:e.target.value}:h)}))} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs disabled:opacity-40"/><input type="time" disabled={!item.isOpen} value={item.closeTime} onChange={(e)=>setClinicProfileDraft((old)=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,closeTime:e.target.value}:h)}))} className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs disabled:opacity-40"/><div className="col-span-full flex flex-wrap items-center gap-3">{item.isOpen && <>
+                <label><input type="checkbox" checked={Boolean(item.eveningOpen || item.eveningClose)} onChange={e=>setClinicProfileDraft(old=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,eveningOpen:e.target.checked?"17:00":"",eveningClose:e.target.checked?"21:00":""}:h)}))}/> Second opening session</label>
+                {(item.eveningOpen || item.eveningClose) && ["eveningOpen","eveningClose"].map(key=><label key={key}>{key==="eveningOpen"?"From":"Until"} <input required type="time" value={item[key] || ""} onChange={e=>setClinicProfileDraft(old=>({...old,businessHours:old.businessHours.map((h,i)=>i===index?{...h,[key]:e.target.value}:h)}))}/></label>)}</>}</div></div>)}</div></div>
               <button className="rounded-xl bg-blue-700 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-blue-800 md:col-span-2">Save clinic profile & hours</button>
             </form>
              {token && <div className="mt-6 border-t border-slate-100 pt-6"><Suspense fallback={<p className="text-sm text-slate-500">Loading account security…</p>}><ChangePasswordPanel apiUrl={API} token={token} role="clinic" onChanged={() => { logout(); setAuthMode("clinic-login"); setNotice("Password changed. Sign in again with your new password."); }} /></Suspense></div>}

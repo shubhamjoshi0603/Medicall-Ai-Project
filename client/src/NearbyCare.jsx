@@ -57,11 +57,11 @@ export default function NearbyCare({ apiUrl, token, onBook }) {
     <p role="status">{message}</p>
     {clinics === null && !message && <p>Loading clinics…</p>}
     {clinics && !matches.length && <p>No clinics match these filters. Try another specialty, area or distance.</p>}
-    {matches.map(c=><article key={c._id} className="lab-request"><header><h3>{c.clinicName}</h3>
+    {matches.map(c=><article key={c._id} className="directory-clinic"><header><h3>{c.clinicName}</h3>
       {origin && <span>{c.distance === null ? "Distance unavailable" : c.distance.toFixed(1) + " km away"}</span>}</header>
       <p>{c.location?.address || "Address unavailable"}</p>
-      {c.doctors.map(d=><div className="flex flex-wrap items-center justify-between gap-2 py-2" key={d._id}><span className="directory-avatar" aria-hidden="true">{d.name?.replace(/^Dr\.?\s+/i,"").split(/\s+/).slice(0,2).map(w=>w[0]).join("")}</span><div className="directory-doctor"><strong>{d.name}</strong><p>{d.specialization} · ₹{d.fee}</p></div>
-        <button disabled={booking} onClick={()=>book(c,d)}>Book with {d.name}</button></div>)}
+      <div className="directory-grid">{c.doctors.map(d=><div className="directory-card" key={d._id}><span className="directory-avatar" aria-hidden="true">{d.name?.replace(/^Dr\.?\s+/i,"").split(/\s+/).slice(0,2).map(w=>w[0]).join("")}</span><div className="directory-doctor"><strong>{d.name}</strong><p>{d.specialization}</p></div>
+        <div className="directory-booking"><span>₹{d.fee}</span><button aria-label={`Book appointment with ${d.name}`} disabled={booking} onClick={()=>book(c,d)}>Book appointment</button></div></div>)}</div>
       {!c.doctors.length && <p>No active doctors listed.</p>}</article>)}
   </section>;
 }

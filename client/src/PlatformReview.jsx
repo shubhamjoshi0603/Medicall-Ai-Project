@@ -54,7 +54,5 @@ function ReviewForm({ api, role, token }) {
 }
 
 export default function PlatformReview(props) {
-  const [open, setOpen] = useState(false);
-  return <section className="care-review"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Review MediCall <span aria-hidden="true">{open ? "−" : "+"}</span></button>
-    {open && <ReviewForm {...props}/>}</section>;
+  return <section className="care-review"><h2>Review MediCall</h2><ReviewForm {...props}/></section>;
 }

@@ -20,7 +20,7 @@ const sectionIcons = {
   "files": "M3 6h7l2 2h9v12H3z",
   "settings": "M4 7h8m4 0h4 M4 17h2m4 0h10 M12 4v6h4V4z M6 14v6h4v-6z"
 };
-const doctorSections = [["overview","Dashboard"],["appointments","Appointments"],["video","Video visits"],["availability","Availability"],["followups","Follow-ups"],["files","Patient files"],["settings","Settings"]];
+const doctorSections = [["overview","Dashboard"],["appointments","Appointments"],["video","Video visits"],["availability","Availability"],["followups","Follow-ups"],["files","Patient files"],["settings","Settings"],["review","Review MediCall"]];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const input = "w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-50";
 const btn = "doctor-primary-button rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50";
@@ -246,7 +246,7 @@ export default function DoctorPortal({ onExit, onSelectRole }) {
         <div className="doctor-sidebar-brand"><span className="doctor-sidebar-mark">+</span><span><strong>MediCall AI</strong><small>{doctor.clinicName || "DOCTOR PORTAL"}</small></span></div>
         <p className="doctor-sidebar-label">WORKSPACE</p>
         <nav className="doctor-sidebar-nav">
-          {doctorSections.map(([key,label]) => <button key={key} type="button" aria-current={activeSection === key ? "page" : undefined} className={activeSection === key ? "is-active" : ""} onClick={() => navigateToSection(key)}><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round" strokeLinecap="round"><path d={sectionIcons[key]}/></svg>{label}</button>)}
+          {doctorSections.map(([key,label]) => <button key={key} type="button" aria-current={activeSection === key ? "page" : undefined} className={activeSection === key ? "is-active" : ""} onClick={() => navigateToSection(key)}><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round" strokeLinecap="round"><path d={sectionIcons[key] || sectionIcons.followups}/></svg>{label}</button>)}
         </nav>
         <div className="doctor-sidebar-profile"><span>{(doctor.name || "D").trim().charAt(0).toUpperCase()}</span><div><strong>{doctor.name}</strong><small>{doctor.specialization || "Doctor"}</small></div></div>
         <button type="button" className="doctor-sidebar-logout" onClick={logout}><span>Log out</span></button>
@@ -255,7 +255,7 @@ export default function DoctorPortal({ onExit, onSelectRole }) {
         <PortalNavigation role="Doctor" value={activeSection} sections={doctorSections}
             onChange={navigateToSection} />
     <main className="doctor-dashboard mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      {activeSection !== "overview" && <header className="doctor-page-heading"><p>{doctor.clinicName || "Doctor portal"}</p><h1>{doctorSections.find(([key]) => key === activeSection)[1]}</h1></header>}
+      {activeSection !== "overview" && activeSection !== "review" && <header className="doctor-page-heading"><p>{doctor.clinicName || "Doctor portal"}</p><h1>{doctorSections.find(([key]) => key === activeSection)[1]}</h1></header>}
       {activeSection === "overview" && <section id="doctor-overview" className="doctor-welcome">
         <div>{doctor.clinicName && <p className="doctor-welcome-clinic">{doctor.clinicName}</p>}
           <h1>Welcome, {doctor.name}</h1>
@@ -286,7 +286,8 @@ export default function DoctorPortal({ onExit, onSelectRole }) {
           <li key={visit._id}><time>{visit.time}</time><strong>{visit.patientName}</strong><button type="button" onClick={() => openPatientFile(visit)}>Open file</button></li>
         )}</ul> : <p>No confirmed appointments today.</p>}
       </section>
-      <PlatformReview api={API} role="doctor" token={token}/></>}
+      </>}
+      {activeSection === "review" && <PlatformReview api={API} role="doctor" token={token}/>}
       {activeSection === "appointments" && <section id="doctor-appointments" className="mb-7 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">My patient appointments</h2><p className="mt-1 text-sm text-slate-500">Choose a schedule or visit status to focus on the right patients.</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{filteredAppointments.length} shown · {appointments.length} total</span></div>
           <div className="mt-4 flex flex-wrap gap-2">{[["upcoming","Upcoming"],["today","Today"],["tomorrow","Tomorrow"],["later","Later"],["completed","Completed"],["cancelled","Cancelled"],["all","All"]].map(([value,label])=><button key={value} onClick={()=>setAppointmentView(value)} className={`rounded-full border px-3 py-2 text-xs font-bold ${appointmentView===value?"border-slate-700 bg-slate-800 text-white":"border-slate-200 bg-white text-slate-600 hover:bg-slate-100"}`}>{label}</button>)}</div>
