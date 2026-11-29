@@ -13,7 +13,13 @@ export function PublicReviews({ api }) {
   }, [api]);
   if (!items.length) return null;
   return <section className="care-community"><h2>What people say about MediCall</h2><div>{items.map(item =>
-    <figure key={item._id}><strong>{item.rating} / 5</strong><blockquote>{item.comment}</blockquote><figcaption>{item.role} · Platform review</figcaption></figure>
+    <figure key={item._id}>
+      <div className="review-stars" aria-label={item.rating + " out of 5 stars"}><span aria-hidden="true">{"★".repeat(item.rating)}{"☆".repeat(5-item.rating)}</span></div>
+      <blockquote>{item.comment}</blockquote>
+      <figcaption><span className="review-avatar" aria-hidden="true">{(item.authorName || item.role).trim().charAt(0).toUpperCase()}</span>
+        <div><strong>{item.authorName || item.role}</strong><small>{[item.authorName && item.role, item.specialty, item.clinicName].filter(Boolean).join(" · ")}</small></div>
+      </figcaption>
+    </figure>
   )}</div></section>;
 }
 
@@ -37,7 +43,7 @@ function ReviewForm({ api, role, token }) {
     setBusy(true);
     try {
       if (remove) { await axios.delete(url, config); setDraft(blank); }
-      else await axios.put(url, draft, config);
+      else await axios.put(url, { ...draft, shareIdentity: draft.shared }, config);
       setExists(!remove);
       setMessage(remove ? "Review deleted." : draft.shared ? "Review shared on the home page." : "Your private review is saved.");
     } catch (error) { setMessage(error.response?.data?.message || "Could not save this change. Please try again."); }
@@ -48,7 +54,7 @@ function ReviewForm({ api, role, token }) {
     <label>Platform rating<select required value={draft.rating} onChange={e => setDraft({ ...draft, rating: Number(e.target.value) })}><option value="">Choose a rating</option>{["Poor","Fair","Good","Very good","Excellent"].map((label,i) => <option key={label} value={i+1}>{i+1} — {label}</option>)}</select></label>
     <label>Your review<textarea required maxLength={600} rows={3} value={draft.comment} onChange={e => setDraft({ ...draft, comment: e.target.value })}/></label>
     <small>Leave out names, contact details and medical information.</small>
-    <label><input type="checkbox" checked={draft.shared} onChange={e => setDraft({ ...draft, shared: e.target.checked })}/> Share on the home page under my role ({role})</label>
+    <label><input type="checkbox" checked={draft.shared} onChange={e => setDraft({ ...draft, shared: e.target.checked })}/> Share publicly with {role === "doctor" ? "my registered name, specialty and clinic" : role === "clinic" ? "my clinic name" : "my registered patient name"}</label>
     <button disabled={!draft.comment.trim()}>Save review</button>{exists && <button type="button" onClick={() => save(true)}>Delete review</button>}
   </fieldset><p role="status">{message || (!ready && "Loading review…")}</p></form>;
 }

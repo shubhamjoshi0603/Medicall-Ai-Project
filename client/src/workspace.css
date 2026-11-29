@@ -108,3 +108,12 @@
 .patient-directory .directory-booking { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; border-top:1px solid var(--pt-line); padding-top:.75rem; font-weight:700; }
 .app-shell .patient-directory .directory-booking button { background:#086b70; color:white; }
 .care-review > h2 { padding:1.25rem 1.2rem .75rem; font-size:1.4rem; font-weight:750; }
+
+.care-community figure { display:flex; flex-direction:column; gap:.8rem; padding:clamp(1.1rem,2vw,1.65rem); box-shadow:0 8px 24px rgb(20 49 61 / .08); }
+.care-community .review-stars { color:#94600b; letter-spacing:.12em; }
+[data-theme="dark"] .care-community .review-stars { color:#ffd27a; }
+.care-community blockquote { flex:1; margin:0; line-height:1.65; }
+.care-community figcaption { display:flex; gap:.75rem; align-items:center; border-top:1px solid var(--care-line); padding-top:1rem; text-transform:none; }
+.care-community figcaption strong,.care-community figcaption small { display:block; }
+.care-community figcaption small { text-transform:capitalize; }
+.care-community .review-avatar { display:grid; place-items:center; flex:0 0 2.6rem; height:2.6rem; border-radius:50%; background:#d9f2ea; color:#145c51; font-weight:750; }
