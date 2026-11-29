@@ -13,12 +13,33 @@ const schema = new mongoose.Schema({
 schema.index({ role: 1, account: 1 }, { unique: true });
 const Review = mongoose.model("PlatformReview", schema);
 
+async function reviewerProfile(role, account) {
+  let authorName = "", specialty = "", clinicName = "";
+  if (role === "doctor") {
+    const doctor = await mongoose.model("Doctor").findById(account).select("name specialization clinicId").populate("clinicId", "clinicName");
+    authorName = doctor?.name || "";
+    specialty = doctor?.specialization || "";
+    clinicName = doctor?.clinicId?.clinicName || "";
+  } else if (role === "patient") {
+    const patient = await mongoose.model("Patient").findById(account).select("fullName");
+    authorName = patient?.fullName || "";
+  } else {
+    const clinic = await mongoose.model("Clinic").findById(account).select("clinicName");
+    authorName = clinic?.clinicName || "";
+  }
+  return {authorName, specialty, clinicName};
+}
+
 module.exports = function registerReviews(app, guards) {
   for (const [role, guard] of Object.entries(guards)) {
     const path = "/api/platform-reviews/" + role + "/mine";
     const owner = req => ({ role, account: req[role + "Id"] });
     app.get(path, guard, async (req, res) => {
-      res.set("Cache-Control", "no-store").json(await Review.findOne(owner(req)).select("rating comment shared -_id"));
+      if (req.query.preview !== "1") {
+        return res.set("Cache-Control", "no-store").json(await Review.findOne(owner(req)).select("rating comment shared -_id"));
+      }
+      const [review, profile] = await Promise.all([Review.findOne(owner(req)).select("rating comment shared authorName -_id"), reviewerProfile(role, req[role + "Id"])]);
+      res.set("Cache-Control", "no-store").json({review, profile});
     });
     app.put(path, guard, async (req, res) => {
       const { rating, comment, shared } = req.body || {};
@@ -28,18 +49,8 @@ module.exports = function registerReviews(app, guards) {
       }
       let authorName = "", specialty = "", clinicName = "";
       if (shared && req.body.shareIdentity === true) {
-        if (role === "doctor") {
-          const doctor = await mongoose.model("Doctor").findById(req.doctorId).select("name specialization clinicId").populate("clinicId", "clinicName");
-          authorName = doctor?.name || "";
-          specialty = doctor?.specialization || "";
-          clinicName = doctor?.clinicId?.clinicName || "";
-        } else if (role === "patient") {
-          const patient = await mongoose.model("Patient").findById(req.patientId).select("fullName");
-          authorName = patient?.fullName || "";
-        } else {
-          const clinic = await mongoose.model("Clinic").findById(req.clinicId).select("clinicName");
-          authorName = clinic?.clinicName || "";
-        }
+        ({ authorName, specialty, clinicName } = await reviewerProfile(role, req[role + "Id"]));
+        if (!authorName) return res.status(409).json({message:"Update your registered profile name before sharing."});
       }
       await Review.updateOne(owner(req), { $set: { rating, comment: comment.trim(), shared, authorName, specialty, clinicName } }, { upsert: true, runValidators: true });
       res.sendStatus(204);
