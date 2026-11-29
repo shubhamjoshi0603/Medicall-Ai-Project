@@ -46,6 +46,7 @@ export default function DoctorPortal({ onExit, onSelectRole }) {
   const [clinicalNote, setClinicalNote] = useState({ symptoms: "", diagnosis: "", treatmentPlan: "", doctorNotes: "", followUpDate: "", medicinesText: "" });
   const [previousVisits, setPreviousVisits] = useState([]);
   const [noteBusy, setNoteBusy] = useState(false);
+  const [scheduleMode, setScheduleMode] = useState("weekly");
   const [activeSection, setActiveSection] = useState("overview");
 
   const doctorApi = axios.create({ baseURL: API, headers: { Authorization: `Bearer ${token}` } });
@@ -215,7 +216,7 @@ export default function DoctorPortal({ onExit, onSelectRole }) {
           <p className="doctor-signin-eyebrow">DOCTOR PORTAL · CLINIC TEAM</p>
           <h1>Your practice, in sync.</h1>
           <p>Use your clinic-provided account to manage your schedule and follow each assigned patient visit.</p>
-          <ul className="doctor-signin-benefits"><li>Review your assigned appointments</li><li>Submit availability for clinic approval</li><li>Save consultation notes and prescriptions</li></ul>
+          <ul className="doctor-signin-benefits"><li>Review your assigned appointments</li><li>Manage weekly hours and time off</li><li>Save consultation notes and prescriptions</li></ul>
         </div>
       </section>
       <div className="mx-auto w-full max-w-md space-y-4">
@@ -331,16 +332,21 @@ export default function DoctorPortal({ onExit, onSelectRole }) {
         </div>
       </section>}
       {activeSection === "followups" && <FollowUps api={API} token={token} appointments={appointments} today={todayKey} openFile={openPatientFile}/>}
-      {activeSection === "availability" && <TimeOff api={API} token={token} appointments={appointments} today={todayKey}/>}
-      {activeSection === "availability" && <section id="doctor-availability" className="grid gap-6 lg:grid-cols-[.8fr_1.2fr]">
+      {activeSection === "availability" && <section id="doctor-availability" className="space-y-4">
+        <div className="schedule-view-switch" role="group" aria-label="Schedule settings">
+          <button type="button" aria-pressed={scheduleMode==="weekly"} onClick={()=>setScheduleMode("weekly")}>Weekly hours</button>
+          <button type="button" aria-pressed={scheduleMode==="off"} onClick={()=>setScheduleMode("off")}>Time off</button>
+        </div>
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+        {scheduleMode==="off" ? <TimeOff api={API} token={token} appointments={appointments} today={todayKey}/> :
         <form onSubmit={submitAvailability} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div><h2 className="text-lg font-bold">Submit availability</h2><p className="mt-1 text-sm text-slate-500">Publishing replaces your hours for this weekday. Patients can book free slots within those hours while the clinic is open.</p></div>
+          <div><h2 className="text-lg font-bold">Set weekly hours</h2><p className="mt-1 text-sm text-slate-500">Publishing replaces your hours for this weekday. Patients can book free slots within those hours while the clinic is open.</p></div>
           <label className="block text-sm font-semibold">Day<select className={`${input} mt-2`} value={form.dayOfWeek} onChange={e => setForm({...form,dayOfWeek:e.target.value})}>{DAYS.map((d,i)=><option key={d} value={i}>{d}</option>)}</select></label>
           <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Start time<input className={`${input} mt-2`} type="time" required value={form.startTime} onChange={e=>setForm({...form,startTime:e.target.value})}/></label><label className="text-sm font-semibold">End time<input className={`${input} mt-2`} type="time" required value={form.endTime} onChange={e=>setForm({...form,endTime:e.target.value})}/></label></div>
           <label className="block text-sm font-semibold">Appointment slot duration<select className={`${input} mt-2`} value={form.slotMinutes} onChange={e=>setForm({...form,slotMinutes:e.target.value})}><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">60 minutes</option></select></label>
           <button className={`${btn} w-full`} disabled={busy}>Publish availability</button>
-        </form>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-lg font-bold">My availability requests</h2><div className="mt-4 space-y-3">{availability.map(a=><div key={a._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4"><div><p className="font-semibold">{DAYS[a.dayOfWeek]} · {a.startTime}–{a.endTime}</p><p className="mt-1 text-xs text-slate-500">{a.slotMinutes}-minute slots · {a.approved ? "Published" : "Awaiting clinic approval"}</p></div><div className="flex items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${a.approved ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{a.approved ? "Approved" : "Pending"}</span>{!a.approved && <button onClick={()=>removeAvailability(a._id)} className="text-xs font-semibold text-rose-600">Remove</button>}</div></div>)}{!availability.length && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">No availability submitted yet.</p>}</div></div>
+        </form>}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-lg font-bold">Weekly schedule</h2><div className="mt-4 space-y-3">{[...availability].sort((a,b)=>((a.dayOfWeek+6)%7)-((b.dayOfWeek+6)%7) || a.startTime.localeCompare(b.startTime)).map(a=><div key={a._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4"><div><p className="font-semibold">{DAYS[a.dayOfWeek]} · {a.startTime}–{a.endTime}</p><p className="mt-1 text-xs text-slate-500">{a.slotMinutes}-minute slots · {a.approved ? "Published" : "Awaiting clinic approval"}</p></div><div className="flex items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${a.approved ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{a.approved ? "Approved" : "Pending"}</span>{!a.approved && <button onClick={()=>removeAvailability(a._id)} className="text-xs font-semibold text-rose-600">Remove</button>}</div></div>)}{!availability.length && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">No weekly hours saved yet.</p>}</div></div></div>
       </section>}
     </main>
       </div>
