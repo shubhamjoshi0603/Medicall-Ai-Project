@@ -40,7 +40,13 @@ export function JoinClinic({api,token,doctor,refresh,logout}) {
 export function TeamRequests({api,refreshTeam}) {
   const [rows,setRows]=useState([]),[message,setMessage]=useState("");
   async function load(){try{setRows((await api.get("/team/requests")).data);}catch{setMessage("Could not load team requests.");}}
-  useEffect(()=>{load();},[]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/team/requests", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setRows(data); })
+      .catch(() => { if (!controller.signal.aborted) setMessage("Could not load team requests."); });
+    return () => controller.abort();
+  }, [api]);
   async function decide(id,decision){try{const {data}=await api.post("/team/requests/"+id,{decision});setMessage(data.message);await load();await refreshTeam();}catch(e){setMessage(e.response?.data?.message || "Could not update request.");}}
   return <section className="membership-panel"><h2>Doctor join requests</h2><button onClick={load}>Refresh requests</button>{!rows.length && <p>No pending requests.</p>}{rows.map(d=><article key={d._id}><strong>{d.name}</strong><p>{d.email} · {d.specialization} · ₹{d.fee}</p><button className="membership-action" onClick={()=>decide(d._id,"approve")}>Approve</button> <button onClick={()=>decide(d._id,"decline")}>Decline</button></article>)}<p role="status">{message}</p></section>;
 }

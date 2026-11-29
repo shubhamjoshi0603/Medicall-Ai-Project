@@ -61,3 +61,42 @@
   .workspace-panel { animation: workspace-appear .18s ease-out; }
   @keyframes workspace-appear { from { opacity: .65; transform: translateY(3px); } }
 }
+
+/* Overview cards share a stable reading order as the available width changes. */
+.patient-next-empty {
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border-bottom: 1px solid var(--line);
+}
+.patient-next-empty h2 { font-size: 1.125rem; font-weight: 750; }
+.patient-next-empty p { margin-top: .35rem; color: var(--muted); }
+.app-shell .patient-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .65rem;
+  padding: 1rem;
+}
+.app-shell .patient-quick-actions button { min-height: 44px; border-radius: .75rem; }
+.app-shell .clinic-stat-card, .app-shell .doctor-summary-card {
+  min-width: 0;
+  border-top: 3px solid #20877f;
+  font-variant-numeric: tabular-nums;
+}
+.app-shell .clinic-stat-card > div { flex-wrap: wrap-reverse; }
+.app-shell .clinic-stat-card:focus-visible, .app-shell .doctor-summary-card:focus-visible,
+.schedule-view-switch button:focus-visible { outline: 3px solid #379893; outline-offset: 3px; }
+.schedule-view-switch {
+  display: inline-flex;
+  gap: .25rem;
+  padding: .25rem;
+  border-radius: .85rem;
+  background: var(--panel-soft);
+}
+.schedule-view-switch button { border-radius: .65rem; padding: .55rem .9rem; font-size: .875rem; font-weight: 650; }
+.schedule-view-switch button[aria-pressed="true"] { color: white; background: #126662; }
+
+.app-shell .doctor-welcome-actions .doctor-open-agenda {
+  background: #f1fffb;
+  border-color: #f1fffb;
+  color: #104a46;
+}
+.app-shell .doctor-welcome-actions .doctor-open-agenda:hover { background: #c9f3e8; }

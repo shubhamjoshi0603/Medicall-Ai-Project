@@ -308,7 +308,7 @@ export default function App() {
     const day = new Date();
     day.setDate(day.getDate() - (6 - index));
     const key = dateKey(day);
-    return { key, label: day.toLocaleDateString("en-IN", { weekday: "short" }), count: appointments.filter((item) => item.date === key && item.status !== "Cancelled").length };
+    return { key, label: day.toLocaleDateString("en-IN", { weekday: "short" }), count: appointments.filter((item) => item.date === key && ["Confirmed", "Completed"].includes(item.status)).length };
   });
   const weeklyMaxAppointments = Math.max(1, ...weeklyAppointmentActivity.map((day) => day.count));
   const monthlyAppointmentActivity = Array.from({ length: 30 }, (_, index) => {
@@ -318,7 +318,7 @@ export default function App() {
     return {
       key,
       label: day.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
-      count: appointments.filter((item) => item.date === key && item.status !== "Cancelled").length,
+      count: appointments.filter((item) => item.date === key && ["Confirmed", "Completed"].includes(item.status)).length,
     };
   });
   const monthlyMaxAppointments = Math.max(1, ...monthlyAppointmentActivity.map((day) => day.count));
@@ -1503,7 +1503,7 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <span className="grid h-12 w-12 place-items-center rounded-2xl border border-white/20 bg-white/15 text-xl font-black text-white">{(patient?.fullName || "P").trim().charAt(0).toUpperCase()}</span>
-                  <div><p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-teal-100">PATIENT PORTAL · CARE, CONNECTED</p><h1 className="mt-1 text-2xl font-black sm:text-3xl">Welcome back, {patient?.fullName || "there"}!</h1><p className="mt-1 text-sm text-teal-50">Your health appointments, all in one place.</p></div>
+                  <div><p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-teal-100">Patient dashboard</p><h1 className="mt-1 text-2xl font-black sm:text-3xl">Welcome back, {patient?.fullName || "there"}!</h1><p className="mt-1 text-sm text-teal-50">Manage your appointments and medical records.</p></div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white">{patientAppointments.length} appointment{patientAppointments.length===1?"":"s"}</span>
@@ -1512,6 +1512,7 @@ export default function App() {
               </div>
             </div>
 
+            {patientView === "account" && !nextVisit && <section className="patient-next-empty"><h2>Next appointment</h2><p>You have no upcoming confirmed visits.</p></section>}
             {patientView === "account" && nextVisit && <section className="workspace-panel"><h3>Next appointment</h3>
               <strong>{nextVisit.doctorId?.name} · {nextVisit.doctorId?.specialization}</strong><p>{nextVisit.date} at {nextVisit.time} · {nextVisit.clinicId?.clinicName}</p>
               <p>{nextVisit.clinicId?.location?.address}</p><p>Booking ID {nextVisit.bookingReference || nextVisit._id}</p><p>Booked · {nextVisit.paymentStatus === "Paid" ? "Paid" : "Payment pending"}</p>
@@ -1548,7 +1549,7 @@ export default function App() {
                 <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-slate-900">{appt.doctorId?.name || "Doctor"}</p><p className="mt-1 text-sm text-slate-600">{appt.date} at {appt.time} · {appt.status}</p><p className="mt-1 inline-flex items-center gap-2 rounded-lg bg-teal-50 px-2.5 py-1.5 text-xs font-extrabold text-teal-800"><span className="text-[10px] uppercase tracking-wider text-teal-600">Booking ID</span> {appt.bookingReference || appt._id}</p><p className="mt-1 text-xs text-slate-500">{appt.status === "Pending" ? "Awaiting clinic approval" : "Payment: " + (appt.paymentStatus || "Pending")}</p>
                 {selectedClinicId && appt.clinicId?._id === selectedClinicId && appt.clinicId?.location?.address && <div className="mt-2 text-xs text-slate-600"><span className="font-semibold">Clinic:</span> {appt.clinicId.location.address} <a className="ml-1 font-bold text-teal-700 underline" href={appt.clinicId.location.mapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(appt.clinicId.location.address)}`} target="_blank" rel="noreferrer">Get directions</a></div>}{appt.doctorUnavailableNotice && <p className="mt-2 text-sm font-semibold text-amber-700">Doctor unavailable. Suggested dates: {(appt.alternativeDates || []).join(", ")}. Your appointment has not been changed.</p>}</div>
                 <div className="flex flex-wrap gap-2">{appt.status === "Pending" && <button onClick={() => cancelPatientAppointment(appt._id)}>Withdraw request</button>}{appt.status === "Confirmed" && <>{appt.videoRoomId && <a href={"https://meet.jit.si/" + encodeURIComponent(appt.videoRoomId)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-indigo-700 px-3 py-2 text-xs font-bold text-white">Join video visit</a>}<button onClick={() => cancelPatientAppointment(appt._id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Cancel</button>{appt.paymentStatus !== "Paid" && <button onClick={() => payAppointment(appt)} className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white">Pay online</button>}</>}{appt.status === "Cancelled" && <button onClick={() => removeCancelledPatientAppointment(appt._id)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Remove</button>}</div></div>
-                {appt.status === "Confirmed" && <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><input type="date" min={new Date().toISOString().slice(0,10)} className="rounded-lg border border-slate-200 p-2 text-sm" value={rescheduleDrafts[appt._id]?.date || ""} onChange={(e) => setRescheduleDrafts((old) => ({ ...old, [appt._id]: { ...old[appt._id], date: e.target.value } }))}/><input type="time" min="09:00" max="16:59" className="rounded-lg border border-slate-200 p-2 text-sm" value={rescheduleDrafts[appt._id]?.time || ""} onChange={(e) => setRescheduleDrafts((old) => ({ ...old, [appt._id]: { ...old[appt._id], time: e.target.value } }))}/><button onClick={() => requestReschedule(appt._id)} className="rounded-lg border border-teal-200 px-3 py-2 text-xs font-bold text-teal-800">Request reschedule</button></div>}
+                {appt.status === "Confirmed" && <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><input type="date" min={todayDateKey} className="rounded-lg border border-slate-200 p-2 text-sm" value={rescheduleDrafts[appt._id]?.date || ""} onChange={(e) => setRescheduleDrafts((old) => ({ ...old, [appt._id]: { ...old[appt._id], date: e.target.value } }))}/><input type="time" min="09:00" max="16:59" className="rounded-lg border border-slate-200 p-2 text-sm" value={rescheduleDrafts[appt._id]?.time || ""} onChange={(e) => setRescheduleDrafts((old) => ({ ...old, [appt._id]: { ...old[appt._id], time: e.target.value } }))}/><button onClick={() => requestReschedule(appt._id)} className="rounded-lg border border-teal-200 px-3 py-2 text-xs font-bold text-teal-800">Request reschedule</button></div>}
                 {appt.rescheduleRequest?.status === "Pending" && <p className="mt-2 text-xs font-semibold text-amber-700">Reschedule request pending clinic approval: {appt.rescheduleRequest.date} at {appt.rescheduleRequest.time}</p>}
                 {appt.status === "Completed" && !patientReviews.some((review)=>String(review.appointmentId)===String(appt._id)) && <form onSubmit={(e)=>{e.preventDefault();submitPatientReview(appt._id);}} className="mt-3 grid gap-2 rounded-xl border border-amber-100 bg-amber-50/50 p-3 sm:grid-cols-[150px_1fr_auto]"><label className="text-xs font-bold text-slate-700">Rate your visit<select value={reviewDrafts[appt._id]?.rating || 5} onChange={(e)=>setReviewDrafts((old)=>({...old,[appt._id]:{...old[appt._id],rating:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-sm">{[5,4,3,2,1].map((n)=><option key={n} value={n}>{n} / 5 stars</option>)}</select></label><label className="text-xs font-bold text-slate-700">Feedback (optional)<input maxLength={1000} value={reviewDrafts[appt._id]?.comment || ""} onChange={(e)=>setReviewDrafts((old)=>({...old,[appt._id]:{...old[appt._id],comment:e.target.value}}))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-sm" placeholder="Share your experience"/></label><button className="self-end rounded-lg bg-amber-600 px-3 py-2.5 text-xs font-bold text-white">Submit review</button></form>}
                 {patientReviews.some((review)=>String(review.appointmentId)===String(appt._id)) && <p className="mt-2 text-xs font-semibold text-emerald-700">✓ Your verified visit review has been submitted.</p>}
@@ -1697,10 +1698,10 @@ export default function App() {
             </div>
 </section>
           <aside className="clinic-sidebar fixed left-0 top-[76px] z-30 hidden h-[calc(100vh-76px)] w-[248px] flex-col border-r border-slate-200 px-3 py-5 text-white shadow-xl lg:flex" aria-label="Clinic dashboard navigation">
-            <div className="mb-7 flex items-center gap-3 px-2"><span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 text-white shadow-lg"><Icon name="plus" size={22}/></span><span className="min-w-0"><strong className="block truncate text-sm font-black">{adminClinic?.clinicName || "MAX HEALTHCARE"}</strong><span className="text-[10px] font-semibold tracking-wider text-blue-200">CLINIC WORKSPACE</span></span></div>
+            <div className="mb-7 flex items-center gap-3 px-2"><span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 text-white shadow-lg"><Icon name="plus" size={22}/></span><span className="min-w-0"><strong className="block truncate text-sm font-black">{adminClinic?.clinicName || "Clinic workspace"}</strong><span className="text-[10px] font-semibold tracking-wider text-blue-200">CLINIC WORKSPACE</span></span></div>
             <p className="px-3 pb-2 text-[9px] font-extrabold tracking-[.2em] text-blue-200/70">CLINICAL</p>
             {clinicSections.map(([key,label,icon]) => <button key={key} type="button" aria-current={clinicView===key?"page":undefined} onClick={() => {setClinicView(key);window.scrollTo({top:0,behavior:"smooth"});}} className={`clinic-nav-item mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3.5 text-left text-sm font-bold transition ${clinicView===key?"is-active":" "}`}><span className="clinic-nav-icon"><Icon name={icon} size={18}/></span><span>{label}</span>{clinicView===key && <span className="ml-auto text-[10px] font-black tracking-wider">●</span>}</button>)}
-            <div className="mt-auto rounded-2xl border border-white/15 bg-white/[0.08] p-3.5"><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-blue-200">Managed by</p><p className="mt-1 text-sm font-extrabold tracking-wide text-white">MAX Healthcare</p><div className="my-3 h-px bg-white/15"/><button onClick={logout} className="w-full rounded-xl bg-white/10 px-3 py-2.5 text-left text-xs font-bold text-white transition hover:bg-white/20">Sign out</button></div>
+            <div className="mt-auto rounded-2xl border border-white/15 bg-white/[0.08] p-3.5"><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-blue-200">Managed by</p><p className="mt-1 text-sm font-extrabold tracking-wide text-white">{adminClinic?.clinicName || "Clinic team"}</p><div className="my-3 h-px bg-white/15"/><button onClick={logout} className="w-full rounded-xl bg-white/10 px-3 py-2.5 text-left text-xs font-bold text-white transition hover:bg-white/20">Sign out</button></div>
           </aside>
           <PortalNavigation role="Clinic" value={clinicView} sections={clinicSections}
             onChange={key => { setClinicView(key); window.scrollTo({top: 0}); }} />
@@ -1716,7 +1717,13 @@ export default function App() {
               { label: "Cancelled", value: cancelledAppointmentsCount, note: "Closed bookings", icon: "close", tint: "bg-slate-100 text-slate-600", filter: "cancelled" },
               { label: "Doctors", value: stats.doctors || 0, note: "Clinic team", icon: "user", tint: "bg-slate-100 text-slate-700", filter: "team" },
             ].map((item) => (
-              <article key={item.label} onClick={() => item.filter === "team" ? document.getElementById("clinic-team")?.scrollIntoView({ behavior: "smooth" }) : setAppointmentFilter(item.filter)} className="clinic-stat-card cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
+              <button type="button" key={item.label} onClick={() => {
+                if (item.filter === "team") { setClinicView("team"); return; }
+                setScheduleDoctor("");
+                setOfflineOnly(false);
+                setAppointmentFilter(item.filter);
+                setClinicView("appointments");
+              }} className="clinic-stat-card text-left cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-medium text-slate-500">{item.label}</p>
@@ -1725,7 +1732,7 @@ export default function App() {
                   <span className={`grid h-11 w-11 place-items-center rounded-xl ${item.tint}`}><Icon name={item.icon} size={20} /></span>
                 </div>
                 <p className="mt-3 text-xs text-slate-400">{item.note}</p>
-              </article>
+              </button>
             ))}
           </section>
 
@@ -1779,7 +1786,7 @@ export default function App() {
               <div className="mt-5 flex h-36 items-end justify-between gap-3 border-b border-slate-100 px-1">
                 {weeklyAppointmentActivity.map((day) => <div key={day.key} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><span className="text-[10px] font-bold text-slate-500">{day.count || ""}</span><div className="w-full max-w-12 rounded-t-lg bg-gradient-to-t from-blue-700 to-blue-500 transition-all" style={{ height: day.count ? `${Math.max(8, day.count / weeklyMaxAppointments * 100)}%` : "3px", opacity: day.count ? 1 : .16 }} /><span className="text-[10px] font-semibold text-slate-500">{day.label}</span></div>)}
               </div>
-              <p className="mt-3 text-xs text-slate-400">Confirmed and completed appointments by booking date.</p>
+              <p className="mt-3 text-xs text-slate-400">Confirmed and completed appointments by appointment date.</p>
             </article>
             <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Quick stats</p><div className="mt-4 space-y-4">{[{label:"Today's appointments",value:todayAppointmentsCount},{label:"Tomorrow",value:tomorrowAppointmentsCount},{label:"AI bookings",value:analytics?.convertedConversations ?? 0}].map((item)=><div key={item.label} className="flex items-center justify-between border-b border-slate-100 pb-3 last:border-0"><span className="text-sm text-slate-500">{item.label}</span><strong className="text-xl text-slate-900">{item.value}</strong></div>)}</div></article>
           </section>
@@ -1793,7 +1800,7 @@ export default function App() {
               <label>Doctor <select className="rounded-lg border p-2" value={scheduleDoctor} onChange={e => setScheduleDoctor(e.target.value)}><option value="">All doctors</option>{adminDoctors.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}</select></label>
               <label><input type="checkbox" checked={offlineOnly} onChange={e => setOfflineOnly(e.target.checked)} /> Offline bookings only</label>
             </div>
-            {clinicView === "appointments" && <AppointmentCalendar appointments={schedule} getTitle={(item) => item.patientName || "Patient"} />}
+            {clinicView === "appointments" && <AppointmentCalendar appointments={filteredClinicAppointments} getTitle={(item) => item.patientName || "Patient"} />}
             <div className="flex flex-col gap-2 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div>
                 <h2 className="text-lg font-semibold tracking-tight text-slate-950">Appointments</h2>
@@ -1929,7 +1936,7 @@ export default function App() {
                       <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-extrabold text-slate-900">{doctor.name}</p><span className={`rounded-full px-2 py-1 text-[9px] font-extrabold uppercase tracking-wider ${doctor.isActive ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{doctor.isActive ? "Active" : "Unavailable"}</span></div>
                         <p className="mt-1 truncate text-xs font-medium text-slate-500">{doctor.specialization}</p><p className="mt-1 truncate text-[10px] text-slate-400">{doctor.email || "Doctor portal login not configured"}</p>
                         <div className="mt-3 flex items-center justify-between gap-2"><div><p className="text-sm font-extrabold text-teal-800">₹{doctor.fee}<span className="ml-1 text-[10px] font-medium text-slate-400">/ visit</span></p><div className="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"><button type="button" aria-label="Decrease consultation fee by 50 rupees" onClick={() => updateDoctorFee(doctor,-50)} className="grid h-7 w-8 place-items-center rounded-md text-sm font-black text-slate-700 hover:bg-rose-50 hover:text-rose-700">−</button><span className="px-1 text-[10px] font-bold text-slate-500">₹50</span><button type="button" aria-label="Increase consultation fee by 50 rupees" onClick={() => updateDoctorFee(doctor,50)} className="grid h-7 w-8 place-items-center rounded-md text-sm font-black text-slate-700 hover:bg-emerald-50 hover:text-emerald-700">+</button></div><p className="mt-1 text-[9px] text-slate-400">Adjust future visit fee</p></div><EditDoctor clinicAdmin api={API} profile={doctor} save={async fields=>{await api.patch("/doctors/"+doctor._id+"/profile",fields);await loadDashboard();}}/><button onClick={() => removeDoctor(doctor)} className="rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[10px] font-bold text-rose-600 transition hover:bg-rose-50">Remove doctor</button></div>
-                        {doctor.isActive ? <button className="mt-3 w-full rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100" onClick={async () => { const fromDate = window.prompt("Unavailable from date (YYYY-MM-DD)", new Date().toISOString().slice(0,10)); if (!fromDate) return; const toDate = window.prompt("Unavailable through date (YYYY-MM-DD, optional)", fromDate) || ""; try { const { data } = await api.post(`/doctors/${doctor._id}/unavailable`, { fromDate, toDate }); setNotice(data.message); await loadDashboard(); } catch (e) { setError(e.response?.data?.message || "Could not notify patients."); } }}>Mark unavailable & notify patients</button> : <button className="mt-3 w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100" onClick={async () => { try { const { data } = await api.patch(`/doctors/${doctor._id}/availability-status`, { isActive: true }); setNotice(data.message); await loadDashboard(); await loadClinic(); } catch (e) { setError(e.response?.data?.message || "Could not reactivate doctor."); } }}>Reactivate doctor</button>}
+                        {doctor.isActive ? <button className="mt-3 w-full rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100" onClick={async () => { const fromDate = window.prompt("Unavailable from date (YYYY-MM-DD)", todayDateKey); if (!fromDate) return; const toDate = window.prompt("Unavailable through date (YYYY-MM-DD, optional)", fromDate) || ""; try { const { data } = await api.post(`/doctors/${doctor._id}/unavailable`, { fromDate, toDate }); setNotice(data.message); await loadDashboard(); } catch (e) { setError(e.response?.data?.message || "Could not notify patients."); } }}>Mark unavailable & notify patients</button> : <button className="mt-3 w-full rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100" onClick={async () => { try { const { data } = await api.patch(`/doctors/${doctor._id}/availability-status`, { isActive: true }); setNotice(data.message); await loadDashboard(); await loadClinic(); } catch (e) { setError(e.response?.data?.message || "Could not reactivate doctor."); } }}>Reactivate doctor</button>}
                       </div>
                     </div>
                   </article>
